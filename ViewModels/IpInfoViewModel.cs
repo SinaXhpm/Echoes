@@ -907,19 +907,18 @@ public partial class IpInfoViewModel : ObservableObject
     private static IpGeoResult ParseCountryIs(JsonElement r)   // api.country.is (the country only)
         => new() { Ip = S(r, "ip"), CountryCode = S(r, "country") };
 
-    // api.internetdata.io, keyless (https://internetdata.io/terms, https://internetdata.io/privacy): country, time zone, ASN, company, hostname, Tor and relay; no city
+    // api.internetdata.io, keyless (https://internetdata.io/terms, https://internetdata.io/privacy): country, time zone, ASN, hostname, Tor and relay; no city
     private static IpGeoResult ParseInternetData(JsonElement r)
     {
-        var loc = Obj(r, "location"); var asn = Obj(r, "asn"); var company = Obj(r, "company");
+        var loc = Obj(r, "location"); var asn = Obj(r, "asn");
         string num = S(asn, "asn");
         return new IpGeoResult
         {
             Ip = S(r, "ip"),
             Country = S(loc, "country_name"), CountryCode = S(loc, "country"), Timezone = S(loc, "timezone"),
-            Isp = S(asn, "name"), Org = S(company, "name"), Asn = num == "0" ? "" : NormAsn(num),
+            Isp = S(asn, "name"), Asn = num == "0" ? "" : NormAsn(num),
             Hostname = S(r, "hostname"),
             IsProxy = B(r, "is_tor") || B(r, "is_relay"),
-            IsHosting = S(asn, "type") == "hosting",
         };
     }
 
