@@ -13,6 +13,7 @@
         <StreamGeometry x:Key="CfGlyphRefresh">M14 8 A6 6 0 1 1 8 2 C9.68 2 11.29 2.67 12.49 3.83 L14 5.33 M14 2 V5.33 H10.67</StreamGeometry>
         <StreamGeometry x:Key="CfGlyphSearch">M7 2.5 A4.5 4.5 0 1 0 7 11.5 A4.5 4.5 0 1 0 7 2.5 Z M10.3 10.3 L13.5 13.5</StreamGeometry>
         <StreamGeometry x:Key="CfGlyphPlus">M8 3 V13 M3 8 H13</StreamGeometry>
+        <StreamGeometry x:Key="CfGlyphClose">M4 4 L12 12 M12 4 L4 12</StreamGeometry>
         <StreamGeometry x:Key="CfGlyphEdit">M10.75 2.75 L13.25 5.25 L5.5 13 H3 V10.5 Z M9.25 4.25 L11.75 6.75</StreamGeometry>
         <StreamGeometry x:Key="CfGlyphTrash">M2.5 4.5 H13.5 M6.5 4.5 V2.75 H9.5 V4.5 M4 4.5 L4.7 12.6 A1 1 0 0 0 5.7 13.5 H10.3 A1 1 0 0 0 11.3 12.6 L12 4.5 M6.75 7 V11 M9.25 7 V11</StreamGeometry>
         <StreamGeometry x:Key="CfGlyphCopy">M6 5.5 H12 A1.5 1.5 0 0 1 13.5 7 V13 A1.5 1.5 0 0 1 12 14.5 H6 A1.5 1.5 0 0 1 4.5 13 V7 A1.5 1.5 0 0 1 6 5.5 Z M2.5 10.5 V4 A1.5 1.5 0 0 1 4 2.5 H10.5</StreamGeometry>
@@ -476,6 +477,33 @@
             <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         </Style>
+        <!-- multi-select: a check box before each row (phones: in selection mode only), and the bar that takes the column
+             heads' place while records are checked -->
+        <Style Selector="CheckBox.recCheck">
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Margin" Value="12,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Grid#CfMain.touch:not(.selecting) CheckBox.recCheck">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Border#RecHeader.bulk">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Border.bulkBar">
+            <Setter Property="Background" Value="{DynamicResource Accent.Soft}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+        </Style>
+        <Style Selector="TextBlock.bulkText">
+            <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
         <Style Selector="Border.recType">
             <Setter Property="Width" Value="62"/>
             <Setter Property="HorizontalAlignment" Value="Left"/>
@@ -575,6 +603,7 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
             <Setter Property="LetterSpacing" Value="0.3"/>
             <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
 
         <!-- proxied pill: a small toggle button; orange-cloud (warning tint) when proxied -->
@@ -946,10 +975,10 @@
         <Style Selector="Grid#CfMain.narrow ListBox.segPick > ListBoxItem">
             <Setter Property="Height" Value="38"/>
         </Style>
-        <Style Selector="Grid#PurgeAllRow > Button, Grid#PauseRow > Panel#PauseButtons">
+        <Style Selector="Grid#PurgeAllRow > Button, Grid#PauseRow > Panel#PauseButtons, Grid#GrpcRow > Button">
             <Setter Property="Grid.Column" Value="1"/>
         </Style>
-        <Style Selector="Grid#CfMain.narrow Grid#PurgeAllRow > Button">
+        <Style Selector="Grid#CfMain.narrow Grid#PurgeAllRow > Button, Grid#CfMain.narrow Grid#GrpcRow > Button">
             <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="Margin" Value="0,10,0,0"/>
             <Setter Property="HorizontalAlignment" Value="Left"/>
@@ -1320,7 +1349,8 @@
       <!-- built the first time the vault is open: a locked page (every start) shows only the card above -->
       <ctl:Deferred IsVisible="{Binding !IsLocked}"><DataTemplate x:DataType="vm:CloudflareViewModel">
       <Grid x:Name="CfMain" RowDefinitions="Auto, Auto, *, Auto" helpers:Responsive.BreakWidth="640"
-            Classes.account="{Binding IsAccountExpanded}" AttachedToVisualTree="CfMain_Attached">
+            Classes.account="{Binding IsAccountExpanded}" Classes.selecting="{Binding ShowBulkBar}"
+            AttachedToVisualTree="CfMain_Attached">
 
         <!-- ============ ACCOUNT: the account picker with Add account / Edit / Lock; the account form folds out below ============ -->
         <Border Grid.Row="0" Classes="card" Padding="12,8,8,8">
@@ -1399,7 +1429,7 @@
                                                            Text="Cloudflare dashboard → My Profile → API Tokens → Create Token. Start from the &quot;Edit zone DNS&quot; template and give it the permissions for what you use here:"/>
                                                 <TextBlock TextWrapping="Wrap" FontSize="{StaticResource Font.Small}" LineHeight="18"
                                                            Foreground="{DynamicResource Text.Secondary}" FontFamily="{StaticResource MonoFont}"
-                                                           Text="Zone → Zone : Read&#10;  list your zones (always needed)&#10;Zone → DNS : Edit&#10;  records, backup, import, DNSSEC&#10;Zone → Zone Settings : Edit&#10;  SSL/TLS, HSTS, security, speed, cache&#10;Zone → Cache Purge : Purge&#10;  purge the cache&#10;Zone → Analytics : Read&#10;  the traffic overview&#10;Zone → Zone WAF : Edit&#10;  WAF custom rules&#10;Zone → Firewall Services : Edit&#10;  IP access rules&#10;Zone → Bot Management : Edit&#10;  Bot Fight Mode, AI crawlers&#10;Zone → Single Redirect : Edit&#10;  redirect rules&#10;Zone → SSL and Certificates : Edit&#10;  edge certificates, Universal SSL&#10;Zone → Zone : Edit&#10;  pause Cloudflare, add a site"/>
+                                                           Text="Zone → Zone : Read&#10;  list your zones (always needed)&#10;Zone → DNS : Edit&#10;  records, backup, import, DNSSEC&#10;Zone → Zone Settings : Edit&#10;  SSL/TLS, HSTS, security, speed, cache&#10;Zone → Cache Purge : Purge&#10;  purge the cache&#10;Zone → Analytics : Read&#10;  the traffic overview&#10;Zone → Zone WAF : Edit&#10;  WAF custom rules, Managed Transforms, URL normalization&#10;Zone → Firewall Services : Edit&#10;  IP access rules&#10;Zone → Bot Management : Edit&#10;  Bot Fight Mode, AI crawlers, AI Labyrinth&#10;Zone → Single Redirect : Edit&#10;  redirect rules&#10;Zone → SSL and Certificates : Edit&#10;  edge certificates, Universal SSL, CT alerts&#10;Zone → Zone : Edit&#10;  pause Cloudflare, add a site"/>
                                                 <TextBlock TextWrapping="Wrap" FontSize="{StaticResource Font.Small}" LineHeight="18"
                                                            Foreground="{DynamicResource Text.Secondary}"
                                                            Text="Zone Resources: Include → All zones (or pick yours). A missing permission shows up as an error (code 10000 / 9109) that names the one to add."/>
@@ -1735,6 +1765,14 @@
                                             <MenuItem Header="DNSSEC…" Command="{Binding OpenDnssecCommand}"/>
                                             <MenuItem Header="Dynamic DNS…" Command="{Binding OpenDdnsCommand}"/>
                                             <MenuItem Header="Reload records" Command="{Binding ReloadRecordsCommand}"/>
+                                            <!-- phones: the check boxes show in selection mode only (desktop: always, and Ctrl+click / Shift+click) -->
+                                            <MenuItem Header="Select records" Command="{Binding SelectRecordsCommand}"
+                                                      IsVisible="{x:Static helpers:AppPlatform.IsMobile}"/>
+                                            <Separator/>
+                                            <!-- checks every record and asks in the bulk bar (Cancel puts the checks back) -->
+                                            <MenuItem Header="Delete all records…" Command="{Binding DeleteAllRecordsCommand}"
+                                                      IsEnabled="{Binding CanBackup}"
+                                                      ToolTip.Tip="Select every record of this zone and delete them (asks first)"/>
                                         </MenuFlyout>
                                     </Button.Flyout>
                                 </Button>
@@ -1752,31 +1790,93 @@
 
                         <Border Grid.Row="1" Classes="card output" Margin="0,12,0,0" ClipToBounds="True">
                             <Grid RowDefinitions="Auto, *">
-                                <!-- column heads (wide only) — mirror the row template's columns -->
-                                <Border x:Name="RecHeader" Grid.Row="0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border.Subtle}">
-                                    <Grid ColumnDefinitions="Auto, 2*, 3*, Auto, Auto" ColumnSpacing="12" Margin="12,8,4,8">
-                                        <TextBlock Grid.Column="0" Classes="colHead" Text="Type" Width="62"/>
-                                        <TextBlock Grid.Column="1" Classes="colHead" Text="Name"/>
-                                        <TextBlock Grid.Column="2" Classes="colHead" Text="Content"/>
-                                        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="12">
-                                            <TextBlock Classes="colHead" Text="Proxy" Width="80" TextAlignment="Center"/>
-                                            <TextBlock Classes="colHead" Text="TTL" Width="52" TextAlignment="Right"/>
-                                        </StackPanel>
-                                        <Border Grid.Column="4" Width="106"/>
+                                <!-- column heads (wide only) — mirror the row template's columns. While records are checked,
+                                     the bulk bar below takes their place (the same height, so the list doesn't move). -->
+                                <Border x:Name="RecHeader" Grid.Row="0" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource Border.Subtle}"
+                                        Classes.bulk="{Binding ShowBulkBar}">
+                                    <Grid ColumnDefinitions="Auto, *">
+                                        <CheckBox Classes="recCheck" IsChecked="{Binding AllShownChecked, Mode=OneWay}"
+                                                  Command="{Binding ToggleAllShownCommand}" IsEnabled="{Binding !ShowRecordsEmpty}"
+                                                  ToolTip.Tip="Select every shown record" AutomationProperties.Name="Select all records"/>
+                                        <Grid Grid.Column="1" ColumnDefinitions="Auto, 2*, 3*, Auto, Auto" ColumnSpacing="12" Margin="12,4,4,4"
+                                              MinHeight="{DynamicResource Control.Height}">
+                                            <TextBlock Grid.Column="0" Classes="colHead" Text="Type" Width="62"/>
+                                            <TextBlock Grid.Column="1" Classes="colHead" Text="Name"/>
+                                            <TextBlock Grid.Column="2" Classes="colHead" Text="Content"/>
+                                            <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+                                                <TextBlock Classes="colHead" Text="Proxy" Width="80" TextAlignment="Center"/>
+                                                <TextBlock Classes="colHead" Text="TTL" Width="52" TextAlignment="Right"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="4" Width="106"/>
+                                        </Grid>
                                     </Grid>
+                                </Border>
+
+                                <!-- checked records: how many, and what to do with them -->
+                                <Border x:Name="BulkBar" Grid.Row="0" Classes="bulkBar" IsVisible="{Binding ShowBulkBar}">
+                                    <Panel>
+                                        <Grid ColumnDefinitions="Auto, *">
+                                            <CheckBox Classes="recCheck" IsChecked="{Binding AllShownChecked, Mode=OneWay}"
+                                                      Command="{Binding ToggleAllShownCommand}" IsEnabled="{Binding !ShowRecordsEmpty}"
+                                                      ToolTip.Tip="Select every shown record" AutomationProperties.Name="Select all records"/>
+                                            <Grid Grid.Column="1" ColumnDefinitions="*, Auto" ColumnSpacing="12" Margin="12,4,4,4"
+                                                  MinHeight="{DynamicResource Control.Height}">
+                                                <TextBlock Classes="bulkText" Text="{Binding CheckedText}"/>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                    <Button Classes="secondary" IsEnabled="{Binding CanBulkProxy}"
+                                                            ToolTip.Tip="Proxy the selected records, or set them to DNS only"
+                                                            AutomationProperties.Name="Proxy status of the selected records">
+                                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                                            <TextBlock Text="Proxy" VerticalAlignment="Center"/>
+                                                            <Path Classes="glyph" Data="{StaticResource CfGlyphDown}"/>
+                                                        </StackPanel>
+                                                        <Button.Flyout>
+                                                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                                <MenuItem Header="Proxied (orange cloud)" Command="{Binding BulkProxyOnCommand}"/>
+                                                                <MenuItem Header="DNS only" Command="{Binding BulkProxyOffCommand}"/>
+                                                            </MenuFlyout>
+                                                        </Button.Flyout>
+                                                    </Button>
+                                                    <Button Classes="rowBtn del" Command="{Binding RequestBulkDeleteCommand}" IsEnabled="{Binding CanBulkDelete}"
+                                                            ToolTip.Tip="Delete the selected records" AutomationProperties.Name="Delete the selected records">
+                                                        <Path Classes="glyph" Data="{StaticResource CfGlyphTrash}"/>
+                                                    </Button>
+                                                    <Button Classes="rowBtn" Command="{Binding ClearChecksCommand}"
+                                                            ToolTip.Tip="Clear the selection" AutomationProperties.Name="Clear the selection">
+                                                        <Path Classes="glyph" Data="{StaticResource CfGlyphClose}"/>
+                                                    </Button>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Grid>
+                                        <!-- the bulk delete question, over the bar -->
+                                        <Border Classes="confirm" IsVisible="{Binding BulkDeleteConfirm}" Margin="4,0" Padding="12,2,2,2"
+                                                VerticalAlignment="Center">
+                                            <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
+                                                <TextBlock Classes="confirmText" Text="{Binding BulkDeleteText}"/>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6">
+                                                    <Button Classes="secondary" Content="Cancel" Command="{Binding CancelBulkDeleteCommand}"/>
+                                                    <Button Classes="danger" Content="Delete" Command="{Binding BulkDeleteCommand}"/>
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </Panel>
                                 </Border>
 
                                 <ListBox x:Name="RecordList" Grid.Row="1" ItemsSource="{Binding VisibleRecords}" SelectedItem="{Binding SelectedRecord}"
                                          Background="{DynamicResource Bg.Inset}" BorderThickness="0" Padding="0"
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled" DoubleTapped="OnRecordDoubleTapped"
-                                         Tapped="OnRecordTapped">
+                                         Tapped="OnRecordTapped" AttachedToVisualTree="RecordList_Attached">
                                     <ListBox.KeyBindings>
                                         <KeyBinding Gesture="Enter" Command="{Binding EditSelectedCommand}"/>
                                     </ListBox.KeyBindings>
                                     <ListBox.ItemTemplate>
                                         <DataTemplate x:DataType="vm:CfRecord">
-                                            <Panel>
-                                                <Grid Classes="recRow" ColumnDefinitions="Auto, 2*, 3*, Auto, Auto" RowDefinitions="Auto, Auto"
+                                            <Grid ColumnDefinitions="Auto, *">
+                                                <!-- for the bulk actions (the box sets IsChecked; the command recounts) -->
+                                                <CheckBox Classes="recCheck" IsChecked="{Binding IsChecked}" IsEnabled="{Binding IsIdle}"
+                                                          Command="{Binding $parent[UserControl].((vm:CloudflareViewModel)DataContext).RecordCheckedCommand}"
+                                                          AutomationProperties.Name="Select record"/>
+                                                <Grid Grid.Column="1" Classes="recRow" ColumnDefinitions="Auto, 2*, 3*, Auto, Auto" RowDefinitions="Auto, Auto"
                                                       ColumnSpacing="12" Margin="12,4,4,4">
                                                     <Border Grid.Column="0" Classes="badge accent recType">
                                                         <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -1825,7 +1925,7 @@
                                                 </Grid>
 
                                                 <!-- inline delete confirmation, over the row -->
-                                                <Border Classes="confirm" IsVisible="{Binding PendingDelete}" Margin="6,3">
+                                                <Border Grid.ColumnSpan="2" Classes="confirm" IsVisible="{Binding PendingDelete}" Margin="6,3">
                                                     <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
                                                         <TextBlock Classes="confirmText" Text="{Binding Name, StringFormat='Delete {0}?'}"
                                                                    TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
@@ -1839,7 +1939,7 @@
                                                         </StackPanel>
                                                     </Grid>
                                                 </Border>
-                                            </Panel>
+                                            </Grid>
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
@@ -1891,7 +1991,7 @@
                                     <!-- Universal SSL + the certificate packs -->
                                     <Border Classes="card setCard" IsVisible="{Binding CurrentExtras.Certificates.ShowContent, FallbackValue=False}">
                                         <StackPanel>
-                                            <ItemsControl ItemsSource="{Binding CurrentExtras.Certificates.UniversalRow, FallbackValue={x:Null}}"
+                                            <ItemsControl ItemsSource="{Binding CurrentExtras.Certificates.Rows, FallbackValue={x:Null}}"
                                                           ItemTemplate="{StaticResource SettingRow}"/>
                                             <Border Classes="divider" IsVisible="{Binding CurrentExtras.Certificates.HasPacks, FallbackValue=False}"/>
                                             <ItemsControl ItemsSource="{Binding CurrentExtras.Certificates.Packs, FallbackValue={x:Null}}">
@@ -2155,6 +2255,18 @@
                                 <ItemsControl ItemsSource="{Binding CurrentSettings.NetworkRows, FallbackValue={x:Null}}" ItemTemplate="{StaticResource SettingRow}"/>
                             </Border>
 
+                            <!-- gRPC: Cloudflare's API has no switch for it, so this opens the zone's Network page -->
+                            <Border Classes="card" Padding="16,14">
+                                <Grid x:Name="GrpcRow" ColumnDefinitions="*, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="12">
+                                    <StackPanel Spacing="3" VerticalAlignment="Center">
+                                        <TextBlock Classes="setTitle" Text="gRPC"/>
+                                        <TextBlock Classes="setDesc" Text="Allow gRPC to your origin over HTTPS. Cloudflare's API can't change it: use the dashboard."/>
+                                    </StackPanel>
+                                    <Button Classes="secondary" Content="Open dashboard" Command="{Binding OpenNetworkDashboardCommand}"
+                                            VerticalAlignment="Center" ToolTip.Tip="Opens this zone's Network page on dash.cloudflare.com"/>
+                                </Grid>
+                            </Border>
+
                             <!-- pause: exposes the origin, so it asks first -->
                             <Border Classes="card" Padding="16,14">
                                 <StackPanel Spacing="10">
@@ -2189,10 +2301,58 @@
                     </DataTemplate></ctl:Deferred>
                 </TabItem>
 
-                <!-- ======================= RULES (single redirects) ======================= -->
+                <!-- ======================= RULES (single redirects; Managed Transforms, URL normalization) ======================= -->
                 <TabItem Header="Rules">
                     <ctl:Deferred><DataTemplate x:DataType="vm:CloudflareViewModel">
-                    <ContentControl Content="{Binding CurrentExtras.Redirects, FallbackValue={x:Null}}" ContentTemplate="{StaticResource RuleList}"/>
+                    <TabControl Classes="sub" SelectedIndex="{Binding RulesTabIndex}">
+                        <TabItem Header="Redirects">
+                            <ctl:Deferred><DataTemplate x:DataType="vm:CloudflareViewModel">
+                            <ContentControl Content="{Binding CurrentExtras.Redirects, FallbackValue={x:Null}}" ContentTemplate="{StaticResource RuleList}"/>
+                            </DataTemplate></ctl:Deferred>
+                        </TabItem>
+                        <TabItem Header="Settings">
+                            <ctl:Deferred><DataTemplate x:DataType="vm:CloudflareViewModel">
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                <StackPanel Classes="setStack" Spacing="12">
+                                    <TextBlock Classes="tabHint" Text="Loading settings…"
+                                               IsVisible="{Binding CurrentExtras.Transforms.ShowLoading, FallbackValue=False}"/>
+                                    <Border Classes="note danger" IsVisible="{Binding CurrentExtras.Transforms.HasError, FallbackValue=False}">
+                                        <TextBlock Text="{Binding CurrentExtras.Transforms.Error, FallbackValue=''}"/>
+                                    </Border>
+                                    <StackPanel Spacing="12" IsVisible="{Binding CurrentExtras.Transforms.ShowContent, FallbackValue=False}">
+                                        <Border Classes="note danger"
+                                                IsVisible="{Binding CurrentExtras.Transforms.HeadersError, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
+                                            <TextBlock Text="{Binding CurrentExtras.Transforms.HeadersError, FallbackValue=''}"/>
+                                        </Border>
+                                        <!-- Managed Transforms: the rows the zone's plan has -->
+                                        <Border Classes="card setCard" IsVisible="{Binding CurrentExtras.Transforms.HasRequest, FallbackValue=False}">
+                                            <StackPanel>
+                                                <TextBlock Classes="cardHeader" Margin="16,12,16,0" Text="Managed Transforms: requests to your origin"/>
+                                                <ItemsControl ItemsSource="{Binding CurrentExtras.Transforms.RequestRows, FallbackValue={x:Null}}"
+                                                              ItemTemplate="{StaticResource SettingRow}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Classes="card setCard" IsVisible="{Binding CurrentExtras.Transforms.HasResponse, FallbackValue=False}">
+                                            <StackPanel>
+                                                <TextBlock Classes="cardHeader" Margin="16,12,16,0" Text="Managed Transforms: responses to visitors"/>
+                                                <ItemsControl ItemsSource="{Binding CurrentExtras.Transforms.ResponseRows, FallbackValue={x:Null}}"
+                                                              ItemTemplate="{StaticResource SettingRow}"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <Border Classes="note danger"
+                                                IsVisible="{Binding CurrentExtras.Transforms.NormalizeError, Converter={x:Static StringConverters.IsNotNullOrEmpty}, FallbackValue=False}">
+                                            <TextBlock Text="{Binding CurrentExtras.Transforms.NormalizeError, FallbackValue=''}"/>
+                                        </Border>
+                                        <Border Classes="card setCard">
+                                            <ItemsControl ItemsSource="{Binding CurrentExtras.Transforms.NormalizeRows, FallbackValue={x:Null}}"
+                                                          ItemTemplate="{StaticResource SettingRow}"/>
+                                        </Border>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                            </DataTemplate></ctl:Deferred>
+                        </TabItem>
+                    </TabControl>
                     </DataTemplate></ctl:Deferred>
                 </TabItem>
             </TabControl>

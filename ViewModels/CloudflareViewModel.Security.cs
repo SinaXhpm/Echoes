@@ -12,7 +12,9 @@ namespace Echoes.ViewModels;
 
 // Security beyond the zone settings:
 //   bots:      GET / PUT /zones/{id}/bot_management   {"fight_mode": bool} | {"sbfm_definitely_automated": …}
-//              | {"ai_bots_protection": "block" | "disabled" | "only_on_ad_pages"}   (Zone → Bot Management : Edit)
+//              | {"ai_bots_protection": "block" | "disabled" | "only_on_ad_pages"}
+//              | {"crawler_protection": "enabled" | "disabled"} (AI Labyrinth) | {"is_robots_txt_managed": bool}
+//              one field per PUT: the API keeps the others   (Zone → Bot Management : Edit)
 //   IP access: GET / POST /zones/{id}/firewall/access_rules/rules, DELETE …/rules/{id}  (Zone → Firewall Services : Edit)
 //              {"mode": block | managed_challenge | js_challenge | challenge | whitelist,
 //               "configuration": {"target": ip | ip6 | ip_range | asn | country, "value": …}, "notes": …}
@@ -80,7 +82,30 @@ public partial class CloudflareViewModel
             row.LoadValue(ai);
             bot.Rows.Add(row);
         }
+
+        // newer fields: a row only when the zone's answer has them
+        if (CfJson.StrOrNull(o["crawler_protection"]) is { } labyrinth)
+        {
+            var row = BotRow(zone, new CfSetting("crawler_protection", "AI Labyrinth",
+                "Lead AI crawlers that ignore your robots.txt into a maze of fake pages.", CfSettingKind.Toggle)
+                { OnValue = "enabled", OffValue = "disabled" });
+            row.LoadValue(labyrinth);
+            bot.Rows.Add(row);
+        }
+        if (CfJson.BoolOrNull(o["is_robots_txt_managed"]) is bool robots)
+        {
+            var row = BotRow(zone, new CfSetting("is_robots_txt_managed", "Managed robots.txt",
+                "Cloudflare adds lines to your robots.txt that ask AI crawlers to stay away.", CfSettingKind.Toggle)
+                { OnValue = "true", OffValue = "false" });
+            row.LoadValue(robots ? "true" : "false");
+            bot.Rows.Add(row);
+        }
     }
+
+    /// <summary>The JSON value a bot setting is sent as: true / false for the switches that stand for a boolean,
+    /// the text itself for the rest ("block", "enabled"…).</summary>
+    internal static JsonNode BotValue(CfSetting s, string value)
+        => s.IsToggle && s.OnValue == "true" && s.OffValue == "false" ? JsonValue.Create(value == s.OnValue) : JsonValue.Create(value)!;
 
     private CfSetting BotRow(CfZone zone, CfSetting s)
     {
@@ -96,7 +121,7 @@ public partial class CloudflareViewModel
         int session = _sessionGen;
         s.IsBusy = true;
         s.Error = string.Empty;
-        JsonNode node = s.IsToggle ? JsonValue.Create(value == s.OnValue) : JsonValue.Create(value)!;
+        JsonNode node = BotValue(s, value);
         CfResponse r;
         try
         {

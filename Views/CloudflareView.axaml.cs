@@ -28,6 +28,13 @@ public partial class CloudflareView : UserControl
     public CloudflareView()
     {
         InitializeComponent();
+        // Esc (and Back on a phone, which sends Esc) clears the checked records before anything else happens
+        AddHandler(KeyDownEvent, View_KeyDown, RoutingStrategies.Bubble);
+    }
+
+    private void View_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape && DataContext is CloudflareViewModel vm && vm.EscapeChecks()) e.Handled = true;
     }
 
     // phones: a narrow record row drops its Edit / Delete buttons (styles: CfMain.narrow.touch) and opens on a tap. (The
@@ -141,23 +148,92 @@ public partial class CloudflareView : UserControl
         if (DataContext is CloudflareViewModel vm) vm.ReportFileError(message);
     }
 
-    // ---------- double-click / double-tap a record to edit it (not on its pill or buttons) ----------
-    // A phone opens it on one tap: its narrow rows have no Edit / Delete buttons, and the editor has Delete.
-    private void OnRecordTapped(object? sender, TappedEventArgs e)
-    {
-        if (AppPlatform.IsMobile) OnRecordDoubleTapped(sender, e);
-    }
+    // ---------- a click / tap on a record row (not on its pill or buttons) ----------
+    // Desktop: a double-click edits; Shift+click checks the range from the last record checked by hand, Ctrl/Cmd+click
+    // checks or unchecks one. A phone opens a record on one tap (its narrow rows have no Edit / Delete buttons, and the
+    // editor has Delete); in selection mode the tap checks it instead. (Avalonia raises no Tapped for the second click
+    // of a double-click, so DoubleTapped stands in for it.)
+    private void OnRecordTapped(object? sender, TappedEventArgs e) => OnRecordTap(sender, e, twice: false);
 
-    private void OnRecordDoubleTapped(object? sender, TappedEventArgs e)
+    private void OnRecordDoubleTapped(object? sender, TappedEventArgs e) => OnRecordTap(sender, e, twice: true);
+
+    private void OnRecordTap(object? sender, TappedEventArgs e, bool twice)
     {
         if (DataContext is not CloudflareViewModel vm) return;
+        bool onCheck = false;
         // (sender: the record list, built when its tab is first shown)
+        for (var v = e.Source as Avalonia.Visual; v != null && !ReferenceEquals(v, sender); v = v.GetVisualParent())
+        {
+            if (v is CheckBox box && box.Classes.Contains("recCheck")) onCheck = true;
+            else if (v is Button) return;
+            if (v is not ListBoxItem { DataContext: CfRecord rec }) continue;
+
+            e.Handled = true;
+            bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+            bool cmd = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
+            if (onCheck)
+            {
+                // the box has toggled itself: Shift spreads its new state over the range
+                if (shift) vm.CheckRange(rec, rec.IsChecked);
+                else vm.SetCheckAnchor(rec);
+            }
+            else if (rec.IsIdle)   // (saving or deleting: its box and buttons are disabled too)
+            {
+                if (shift) vm.CheckRange(rec, true);
+                else if (cmd || (AppPlatform.IsMobile ? vm.ShowBulkBar : vm.IsSelecting)) vm.ToggleCheck(rec);
+                else if ((twice || AppPlatform.IsMobile) && vm.EditRecordCommand.CanExecute(rec)) vm.EditRecordCommand.Execute(rec);
+            }
+            return;
+        }
+    }
+
+    // The record list (built when the DNS tab first shows) sees its keys before its own handling, which would take Space
+    // to select the row (and Ctrl+A to nothing, in a single-selection list); and a long press starts selection mode.
+    private void RecordList_Attached(object? sender, Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        if (sender is not ListBox list) return;
+        list.RemoveHandler(KeyDownEvent, RecordList_KeyDown);
+        list.AddHandler(KeyDownEvent, RecordList_KeyDown, RoutingStrategies.Tunnel);
+        list.RemoveHandler(HoldingEvent, RecordList_Holding);
+        list.AddHandler(HoldingEvent, RecordList_Holding);
+    }
+
+    // Ctrl/Cmd+A checks every shown record; Space checks or unchecks the focused one (on a button, Space presses it).
+    private void RecordList_KeyDown(object? sender, KeyEventArgs e)
+    {
+        if (DataContext is not CloudflareViewModel vm) return;
+        var mods = e.KeyModifiers;
+        if (e.Key == Key.A && (mods & (KeyModifiers.Control | KeyModifiers.Meta)) != 0
+            && (mods & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0)
+        {
+            vm.CheckAllShownCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+        if (e.Key != Key.Space || mods != KeyModifiers.None) return;
         for (var v = e.Source as Avalonia.Visual; v != null && !ReferenceEquals(v, sender); v = v.GetVisualParent())
         {
             if (v is Button) return;
             if (v is ListBoxItem { DataContext: CfRecord rec })
             {
-                if (vm.EditRecordCommand.CanExecute(rec)) vm.EditRecordCommand.Execute(rec);
+                if (rec.IsIdle) vm.ToggleCheck(rec);
+                e.Handled = true;
+                return;
+            }
+        }
+    }
+
+    // A long press on a row (touch / pen; not on its buttons, whose press shows their tip): selection mode, that record checked.
+    private void RecordList_Holding(object? sender, HoldingRoutedEventArgs e)
+    {
+        if (e.HoldingState != HoldingState.Started || e.PointerType == PointerType.Mouse
+            || DataContext is not CloudflareViewModel vm) return;
+        for (var v = e.Source as Avalonia.Visual; v != null && !ReferenceEquals(v, sender); v = v.GetVisualParent())
+        {
+            if (v is Button) return;
+            if (v is ListBoxItem { DataContext: CfRecord rec })
+            {
+                if (rec.IsIdle) vm.StartSelecting(rec);
                 e.Handled = true;
                 return;
             }

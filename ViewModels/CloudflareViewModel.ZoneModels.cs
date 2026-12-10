@@ -563,12 +563,23 @@ public sealed class CfCertPack
 
 public partial class CfCertificates : CfPart
 {
-    public CfCertificates(CfSetting universal) => Universal = universal;
+    public CfCertificates(CfSetting universal, CfSetting ctAlerts)
+    {
+        Universal = universal;
+        CtAlerts = ctAlerts;
+        Rows.Add(universal);
+        Rows.Add(ctAlerts);
+    }
 
     public ObservableCollection<CfCertPack> Packs { get; } = new();
     /// <summary>Universal SSL (ssl/universal/settings {"enabled"}); turning it off asks first.</summary>
     public CfSetting Universal { get; }
-    public ObservableCollection<CfSetting> UniversalRow { get; } = new();
+    /// <summary>Certificate Transparency alerts (ct/alerting {"enabled"}): an email when a certificate is issued for the zone.</summary>
+    public CfSetting CtAlerts { get; }
+    /// <summary>The alert addresses set in the dashboard (they matter on Business and Enterprise).</summary>
+    public int CtEmails { get; set; }
+    /// <summary>The card's switches: Universal SSL, then the CT alerts.</summary>
+    public ObservableCollection<CfSetting> Rows { get; } = new();
     [ObservableProperty] private bool _hasPacks;
     [ObservableProperty] private string _packsError = string.Empty;
 }
@@ -577,7 +588,8 @@ public partial class CfCertificates : CfPart
 
 /// <summary>Bot settings (GET / PUT /zones/{id}/bot_management). Which switch there is depends on the plan's variant:
 /// Bot Fight Mode (fight_mode) or Super Bot Fight Mode (sbfm_definitely_automated); Enterprise Bot Management is
-/// managed elsewhere. Blocking AI crawlers (ai_bots_protection) is on every plan.</summary>
+/// managed elsewhere. Blocking AI crawlers (ai_bots_protection), AI Labyrinth (crawler_protection) and the managed
+/// robots.txt (is_robots_txt_managed) are on every plan; each gets a row only when the zone's answer has it.</summary>
 public partial class CfBot : CfPart
 {
     public ObservableCollection<CfSetting> Rows { get; } = new();
@@ -745,14 +757,53 @@ public partial class CfRuleList : CfPart
     }
 }
 
+// ===================================================================================== rules settings
+
+/// <summary>Rules → Settings: the Managed Transforms (GET / PATCH /zones/{id}/managed_headers: the answer lists the ones
+/// the zone's plan has, so their rows are built from it) and URL normalization (GET / PUT /zones/{id}/url_normalization).</summary>
+public partial class CfTransforms : CfPart
+{
+    public CfTransforms()
+    {
+        NormalizeScope = new CfSetting("scope", "URL normalization",
+            "Tidy request URLs (%-encoding, dot segments…) before your rules see them, and optionally before your origin does.",
+            CfSettingKind.Choice,
+            new[] { new CfOption("none", "Off"), new CfOption("incoming", "Incoming URLs"), new CfOption("both", "Incoming URLs and to origin") });
+        NormalizeType = new CfSetting("type", "Normalization type",
+            "Cloudflare's also turns \\ into / and merges repeated slashes; RFC 3986 is the standard alone.",
+            CfSettingKind.Choice, new[] { new CfOption("cloudflare", "Cloudflare"), new CfOption("rfc3986", "RFC 3986") });
+        NormalizeRows.Add(NormalizeScope);
+        NormalizeRows.Add(NormalizeType);
+    }
+
+    /// <summary>Managed Transforms on the requests your origin receives.</summary>
+    public ObservableCollection<CfSetting> RequestRows { get; } = new();
+    /// <summary>Managed Transforms on the responses visitors receive.</summary>
+    public ObservableCollection<CfSetting> ResponseRows { get; } = new();
+    /// <summary>URL normalization's scope: none / incoming / both.</summary>
+    public CfSetting NormalizeScope { get; }
+    /// <summary>URL normalization's type: cloudflare / rfc3986.</summary>
+    public CfSetting NormalizeType { get; }
+    public ObservableCollection<CfSetting> NormalizeRows { get; } = new();
+    [ObservableProperty] private bool _hasRequest;
+    [ObservableProperty] private bool _hasResponse;
+    /// <summary>Only the Managed Transforms couldn't be read (URL normalization could).</summary>
+    [ObservableProperty] private string _headersError = string.Empty;
+    /// <summary>Only URL normalization couldn't be read.</summary>
+    [ObservableProperty] private string _normalizeError = string.Empty;
+    /// <summary>The "turn … off first" note of each transform that can't be on with one that is on.</summary>
+    internal Dictionary<string, string> Conflicts { get; } = new(StringComparer.Ordinal);
+
+    public IEnumerable<CfSetting> AllRows => RequestRows.Concat(ResponseRows).Concat(NormalizeRows);
+}
+
 /// <summary>Everything about one zone besides records and settings, each part loaded when its tab first opens.</summary>
 public sealed class CfZoneExtras
 {
-    public CfZoneExtras(string zoneId, CfSetting universal)
+    public CfZoneExtras(string zoneId, CfSetting universal, CfSetting ctAlerts)
     {
         ZoneId = zoneId;
-        Certificates = new CfCertificates(universal);
-        Certificates.UniversalRow.Add(universal);
+        Certificates = new CfCertificates(universal, ctAlerts);
     }
 
     public string ZoneId { get; }
@@ -764,4 +815,5 @@ public sealed class CfZoneExtras
     public CfAccessRules Access { get; } = new();
     public CfRuleList Waf { get; } = new(CloudflareApi.PhaseFirewallCustom);
     public CfRuleList Redirects { get; } = new(CloudflareApi.PhaseRedirect);
+    public CfTransforms Transforms { get; } = new();
 }

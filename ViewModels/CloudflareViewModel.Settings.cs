@@ -20,6 +20,7 @@ namespace Echoes.ViewModels;
 //   pause:  PATCH /zones/{id} {"paused": true|false}
 // Left out on purpose: Brotli, Auto Minify, Mirage, Privacy Pass, Server-side Excludes (deprecated by Cloudflare),
 // Cache Deception Armor (now a Cache Rule), and the Enterprise-only switches (True-Client-IP, response buffering…).
+// gRPC and Crawler Hints have no API at all: the Network tab's gRPC card opens the zone's page in the dashboard.
 public partial class CloudflareViewModel
 {
     /// <summary>The selected zone's settings (lazily loaded, cached per zone for the session).</summary>
@@ -45,10 +46,11 @@ public partial class CloudflareViewModel
     {
         int plan = zone.PlanRank;
         CfSetting Toggle(string id, string title, string description, int minPlan = CfPlan.Free, bool hide = false,
-                         string on = "on", string off = "off", string? path = null)
+                         string on = "on", string off = "off", string? path = null, bool readOnly = false)
             => Wire(zone, new CfSetting(id, title, description, CfSettingKind.Toggle)
             {
                 MinPlan = minPlan, PlanLocked = plan < minPlan, HideWhenUnavailable = hide, OnValue = on, OffValue = off, ZoneSubPath = path,
+                ReadOnly = readOnly,
             });
         CfSetting Choice(string id, string title, string description, CfOption[] options, int minPlan = CfPlan.Free,
                          bool numeric = false, bool readOnly = false)
@@ -106,6 +108,9 @@ public partial class CloudflareViewModel
         set.SslRows.Add(Toggle("tls_1_3", "TLS 1.3", "Allow the newest, fastest TLS version."));
         set.SslRows.Add(Toggle("opportunistic_encryption", "Opportunistic encryption",
             "Encrypt the HTTP site for browsers that support it."));
+        // zone-level Authenticated Origin Pulls, with Cloudflare's own client certificate
+        set.SslRows.Add(Toggle("tls_client_auth", "Authenticated Origin Pulls",
+            "Cloudflare shows your origin a client certificate. Set the origin to require it.", hide: true));
 
         set.SecurityRows.Add(level);
         set.SecurityRows.Add(Choice("challenge_ttl", "Challenge passage",
@@ -124,7 +129,17 @@ public partial class CloudflareViewModel
         set.SpeedRows.Add(Choice("polish", "Polish image optimization", "Make images smaller without visible loss.",
             new[] { O("off", "Off"), O("lossless", "Lossless"), O("lossy", "Lossy") }, minPlan: CfPlan.Pro));
         set.SpeedRows.Add(Toggle("webp", "WebP images", "With Polish on, serve WebP to browsers that support it.", minPlan: CfPlan.Pro));
+        set.SpeedRows.Add(Toggle("transformations", "Image transformations",
+            "Resize and convert images with /cdn-cgi/image/ URLs. 5,000 unique a month are free.", hide: true));
 
+        // HTTP/2 can't be turned off on the Free plan
+        var http2 = Toggle("http2", "HTTP/2", "Serve HTTP/2 to browsers that support it.", readOnly: plan < CfPlan.Pro);
+        http2.Explain = _ => plan < CfPlan.Pro ? "Always on with the Free plan." : string.Empty;
+        set.NetworkRows.Add(http2);
+        var priority = Toggle("h2_prioritization", "HTTP/2 prioritization",
+            "Cloudflare picks the order a page's files load in, so it shows sooner.", minPlan: CfPlan.Pro);
+        priority.Explain = s => s.Value == "custom" ? "Set to custom prioritization." : string.Empty;
+        set.NetworkRows.Add(priority);
         set.NetworkRows.Add(Toggle("http3", "HTTP/3 (QUIC)", "Serve HTTP/3 to browsers that support it."));
         set.NetworkRows.Add(Toggle("0rtt", "0-RTT connection resumption", "Faster repeat visits over TLS 1.3."));
         set.NetworkRows.Add(Toggle("websockets", "WebSockets", "Allow WebSocket connections to your origin."));
@@ -661,4 +676,20 @@ public partial class CloudflareViewModel
             ? $"Cloudflare is paused on {zone.Name}: traffic goes straight to your origin."
             : $"Cloudflare is active on {zone.Name} again.");
     }
+
+    // ================================================================ gRPC (dashboard only)
+
+    /// <summary>gRPC has no API switch: open the zone's Network page in the Cloudflare dashboard.</summary>
+    [RelayCommand]
+    private void OpenNetworkDashboard()
+    {
+        if (SelectedZone is { } zone) LinkHelper.Open(DashboardUrl(zone.AccountId, zone.Name, "network"));
+    }
+
+    /// <summary>A zone's page in the Cloudflare dashboard; the dashboard's home when the ids don't check out (they come
+    /// from the API, and end up in a URL the system opens).</summary>
+    internal static string DashboardUrl(string accountId, string zoneName, string page)
+        => CloudflareApi.IsId(accountId) && zoneName.All(char.IsAscii) && HostExtractor.IsHostName(zoneName, requireDot: true)
+            ? $"https://dash.cloudflare.com/{accountId}/{zoneName}/{page}"
+            : "https://dash.cloudflare.com/";
 }

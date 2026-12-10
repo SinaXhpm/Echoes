@@ -55,6 +55,7 @@ public partial class CloudflareViewModel
     private CfRecord? _pendingDelete;
     private bool _rebuildingFilters;
     private bool _recordsFailed;      // the last load of this zone's records failed (the empty list says so)
+    private bool _recordsTruncated;   // the zone has more records than a load takes (GetAllAsync's page cap)
 
     public string RecordCountText
     {
@@ -96,6 +97,7 @@ public partial class CloudflareViewModel
         int session = _sessionGen;
         RecordsZoneId = string.Empty;
         _recordsFailed = false;
+        _recordsTruncated = false;
         Records.Clear();
         RefreshVisible();
         IsLoadingRecords = true;
@@ -129,6 +131,7 @@ public partial class CloudflareViewModel
         });
         if (gen != _recordsGen || session != _sessionGen || !ReferenceEquals(zone, SelectedZone)) return;   // switched meanwhile
         foreach (var rec in list) Records.Add(rec);
+        _recordsTruncated = r.Truncated;
         RecordsZoneId = zone.Id;
         RebuildTypeFilters();
         RefreshVisible();
@@ -160,7 +163,12 @@ public partial class CloudflareViewModel
         IsLoadingRecords = false;
         RecordsZoneId = string.Empty;
         _recordsFailed = false;
+        _recordsTruncated = false;
         _pendingDelete = null;
+        _checkAnchor = null;
+        _checksBeforeDeleteAll = null;
+        IsSelecting = false;
+        BulkDeleteConfirm = false;
         Records.Clear();
         _rebuildingFilters = true;
         SearchText = string.Empty;
@@ -200,8 +208,8 @@ public partial class CloudflareViewModel
             list.Add(r);
         }
         // the same rows as shown (a keystroke that matched the same records): the list isn't reset and rebuilt
-        if (list.Count == VisibleRecords.Count && list.SequenceEqual(VisibleRecords)) return;
-        VisibleRecords = list;
+        if (list.Count != VisibleRecords.Count || !list.SequenceEqual(VisibleRecords)) VisibleRecords = list;
+        RecountChecked();   // (also after the records changed: checked ones may have gone, or been hidden)
     }
 
     private void RebuildTypeFilters()
@@ -290,7 +298,9 @@ public partial class CloudflareViewModel
         Records.Remove(rec);
         RebuildTypeFilters();
         RefreshVisible();
-        SetStatus($"Deleted the {rec.Type} record {rec.Name}.");
+        // a dynamic DNS job on it would only fail from now on ("the record no longer exists")
+        bool ddns = DdnsService.Instance.RemoveRecord(zone.Id, rec.Id);
+        SetStatus($"Deleted the {rec.Type} record {rec.Name}." + (ddns ? " Its dynamic DNS stopped." : string.Empty));
         return true;
     }
 

@@ -29,13 +29,14 @@ public enum CfPermission
     AnalyticsRead,
     /// <summary>Zone → Firewall Services : Edit (IP access rules of a zone).</summary>
     FirewallServices,
-    /// <summary>Zone → Zone WAF : Edit (WAF custom rules, phase http_request_firewall_custom).</summary>
+    /// <summary>Zone → Zone WAF : Edit (WAF custom rules, phase http_request_firewall_custom; also accepted for Managed
+    /// Transforms and URL normalization).</summary>
     ZoneWaf,
     /// <summary>Zone → Single Redirect : Edit (redirect rules, phase http_request_dynamic_redirect).</summary>
     SingleRedirect,
-    /// <summary>Zone → Bot Management : Edit (Bot Fight Mode, AI bots).</summary>
+    /// <summary>Zone → Bot Management : Edit (Bot Fight Mode, AI bots, AI Labyrinth).</summary>
     BotManagement,
-    /// <summary>Zone → SSL and Certificates : Edit (edge certificates, Universal SSL).</summary>
+    /// <summary>Zone → SSL and Certificates : Edit (edge certificates, Universal SSL, CT alerts).</summary>
     SslCertificates,
     /// <summary>Account → Account Settings : Read (list the accounts a new zone can go into).</summary>
     AccountRead,

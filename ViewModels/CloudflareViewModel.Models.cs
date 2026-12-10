@@ -135,6 +135,10 @@ public partial class CfRecord : ObservableObject
     /// <summary>The inline "delete this record?" confirmation is showing.</summary>
     [ObservableProperty] private bool _pendingDelete;
 
+    /// <summary>Checked for a bulk action (the list's check boxes). Stays checked while the search or the type filter
+    /// hides the row.</summary>
+    [ObservableProperty] private bool _isChecked;
+
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanProxy), nameof(ShowDnsOnly))]
     private bool _proxiable;

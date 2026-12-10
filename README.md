@@ -430,12 +430,12 @@ Manage your Cloudflare domains without opening the dashboard.
 </p>
 
 - **Overview:** traffic for the last 24 hours or 7 days (requests, cached share, bandwidth, visitors, threats, top countries) and quick switches for "I'm under attack" and development mode.
-- **DNS records** (A, AAAA, CNAME, TXT, MX, NS, PTR, CAA, SRV): search, edit, a one-click proxied / DNS-only switch, TTL and comments. DNSSEC on / off, with the DS record for your registrar.
+- **DNS records** (A, AAAA, CNAME, TXT, MX, NS, PTR, CAA, SRV): search, edit, a one-click proxied / DNS-only switch, TTL and comments. Select several records (Shift+click for a range) to delete them or switch their proxy in one go. DNSSEC on / off, with the DS record for your registrar.
 - **Backup and restore:** save a zone's records to a JSON file and restore them. A restore shows what will change first, never deletes, and can copy records to another domain. BIND zone files can be exported and imported.
-- **SSL/TLS:** encryption mode (Off / Flexible / Full / Full (strict)), Encrypted Client Hello (ECH), Always Use HTTPS, minimum TLS version, TLS 1.3, HSTS, Universal SSL and edge certificates with their expiry.
-- **Security:** security level, challenge passage, bot fight mode, blocking AI crawlers, WAF custom rules, and IP access rules for an IP, range, ASN or country.
-- **Speed and cache:** Early Hints, Rocket Loader, Tiered Cache, cache purge (everything or chosen URLs), HTTP/3, WebSockets, IPv6, and pausing Cloudflare for a site.
-- **Rules and sites:** redirect rules (301 / 302 / 307 / 308), and adding a new site with its nameservers.
+- **SSL/TLS:** encryption mode (Off / Flexible / Full / Full (strict)), Encrypted Client Hello (ECH), Always Use HTTPS, minimum TLS version, TLS 1.3, HSTS, Authenticated Origin Pulls, Universal SSL and edge certificates with their expiry, and Certificate Transparency alerts.
+- **Security:** security level, challenge passage, bot fight mode, blocking AI crawlers, AI Labyrinth, managed robots.txt, WAF custom rules, and IP access rules for an IP, range, ASN or country.
+- **Speed and cache:** Early Hints, Rocket Loader, Tiered Cache, cache purge (everything or chosen URLs), image transformations, HTTP/2 and HTTP/2 prioritization, HTTP/3, WebSockets, IPv6, and pausing Cloudflare for a site.
+- **Rules and sites:** redirect rules (301 / 302 / 307 / 308), Managed Transforms (visitor location, True-Client-IP and security headers), URL normalization, and adding a new site with its nameservers.
 - **Dynamic DNS (DDNS):** keep A / AAAA records pointed at your current public IP, so a home server or router stays reachable by name. The IP is cross-checked between several services, records change only when needed, and updates continue in the background (also from the tray) without unlocking the vault.
 - **Several accounts:** add each Cloudflare account with an API token (or a Global API key and email) and switch between them from the top of the page. Echoes checks a new account with Cloudflare before saving it, and each account can use its own proxy. Everything is kept in an encrypted vault.
 - When something isn't allowed, Echoes says which token permission or plan it needs.

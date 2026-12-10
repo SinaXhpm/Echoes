@@ -655,6 +655,7 @@ public partial class CloudflareViewModel : ObservableObject
         IsAddingAccess = false;
         IsSavingRule = false;
         IsAddingZone = false;
+        IsBulkBusy = false;
         IsLoadingAccounts = false;
         ConnectProblem = string.Empty;
         _settingsCache.Clear();

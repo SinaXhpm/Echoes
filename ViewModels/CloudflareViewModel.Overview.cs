@@ -20,17 +20,20 @@ public partial class CloudflareViewModel
     private int _lastTab = TabDns;
 
     /// <summary>SSL/TLS: 0 encryption · 1 edge certificates. Security: 0 settings · 1 WAF rules · 2 IP access.
-    /// Speed & cache: 0 speed · 1 cache.</summary>
+    /// Speed & cache: 0 speed · 1 cache. Rules: 0 redirect rules · 1 settings (Managed Transforms, URL normalization).</summary>
     [ObservableProperty] private int _sslTabIndex;
     [ObservableProperty] private int _securityTabIndex;
     [ObservableProperty] private int _speedTabIndex;
+    [ObservableProperty] private int _rulesTabIndex;
 
     partial void OnSslTabIndexChanged(int value) { SaveSubTab(KSslTab, value); EnsureTabData(); }
     partial void OnSecurityTabIndexChanged(int value) { SaveSubTab(KSecurityTab, value); EnsureTabData(); }
     partial void OnSpeedTabIndexChanged(int value) { SaveSubTab(KSpeedTab, value); EnsureTabData(); }
+    partial void OnRulesTabIndexChanged(int value) { SaveSubTab(KRulesTab, value); EnsureTabData(); }
 
     // The sub-tabs and the traffic range used last come back like the main tab (cf.tab). Plain UI choices: no secret.
-    private const string KSslTab = "cf.sslTab", KSecurityTab = "cf.securityTab", KSpeedTab = "cf.speedTab", KRange = "cf.range";
+    private const string KSslTab = "cf.sslTab", KSecurityTab = "cf.securityTab", KSpeedTab = "cf.speedTab", KRulesTab = "cf.rulesTab",
+                         KRange = "cf.range";
 
     private void RestoreSubTabs()
     {
@@ -38,6 +41,7 @@ public partial class CloudflareViewModel
         SslTabIndex = Math.Clamp(ps.GetInt(KSslTab, 0), 0, 1);
         SecurityTabIndex = Math.Clamp(ps.GetInt(KSecurityTab, 0), 0, 2);
         SpeedTabIndex = Math.Clamp(ps.GetInt(KSpeedTab, 0), 0, 1);
+        RulesTabIndex = Math.Clamp(ps.GetInt(KRulesTab, 0), 0, 1);
         AnalyticsRange = Math.Clamp(ps.GetInt(KRange, 0), 0, 1);
     }
 
@@ -59,7 +63,18 @@ public partial class CloudflareViewModel
                 ConfirmOffText = "Turn off Universal SSL? Its certificates are removed; without another one, visitors can't use HTTPS (HSTS and Always use HTTPS lock them out).",
             };
             universal.Apply = (s, v) => SetUniversalSslAsync(zone, s, v);
-            x = new CfZoneExtras(zone.Id, universal);
+            var ct = new CfSetting("ct_alerting", "Certificate Transparency alerts",
+                "An email when any CA issues a certificate for this domain (seen in the public CT logs).", CfSettingKind.Toggle)
+            {
+                OnValue = "true",
+                OffValue = "false",
+            };
+            ct.Apply = (s, v) => SetCtAlertsAsync(zone, s, v);
+            x = new CfZoneExtras(zone.Id, universal, ct);
+            WireTransforms(zone, x.Transforms);
+            var certs = x.Certificates;
+            int plan = zone.PlanRank;
+            ct.Explain = s => CtNote(plan, s.IsOnFor(s.Value), certs.CtEmails);
             x.Waf.Quota = CloudflareRules.FirewallQuota(zone.PlanId);
             x.Redirects.Quota = CloudflareRules.RedirectQuota(zone.PlanId);
             x.Waf.PlanName = x.Redirects.PlanName = CfPlan.Name(zone.PlanRank);
@@ -96,7 +111,8 @@ public partial class CloudflareViewModel
                 _ = EnsureSettingsAsync(zone, force: false);
                 break;
             case TabRules:
-                _ = EnsureRulesAsync(zone, redirects: true, force: false);
+                if (RulesTabIndex == 1) _ = EnsureTransformsAsync(zone, force: false);
+                else _ = EnsureRulesAsync(zone, redirects: true, force: false);
                 break;
         }
     }
