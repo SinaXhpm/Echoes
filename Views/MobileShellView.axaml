@@ -291,6 +291,13 @@
 								<TextBlock Text="Hetzner Cloud" VerticalAlignment="Center"/>
 							</StackPanel>
 						</ctl:NavListItem>
+						<ctl:NavListItem Tag="DIGITALOCEAN" Title="DigitalOcean"
+										 Subtitle="Droplets, firewalls, DNS, DDNS" AutomationProperties.Name="DigitalOcean">
+							<StackPanel Orientation="Horizontal" Spacing="12">
+								<Path Classes="ico" Data="{StaticResource IcoDigitalOcean}"/>
+								<TextBlock Text="DigitalOcean" VerticalAlignment="Center"/>
+							</StackPanel>
+						</ctl:NavListItem>
 						<ctl:NavListItem Tag="TELEGRAM BOT" Title="Telegram Bot"
 										 Subtitle="Bot API calls, uploads, updates" AutomationProperties.Name="Telegram Bot">
 							<StackPanel Orientation="Horizontal" Spacing="12">
@@ -397,6 +404,7 @@
 					<Decorator/>	<!-- IP INFO -->
 					<Decorator/>	<!-- CLOUDFLARE -->
 					<Decorator/>	<!-- HETZNER -->
+					<Decorator/>	<!-- DIGITALOCEAN -->
 					<Decorator/>	<!-- TELEGRAM BOT -->
 					<Decorator/>	<!-- SSH -->
 					<Decorator/>	<!-- SOCKET -->

@@ -7,8 +7,8 @@ using Echoes.ViewModels;
 
 namespace Echoes.Tests;
 
-/// <summary>The tests that point the Hetzner client, the Cloudflare client or the public-IP lookup at a stand-in server:
-/// those roots are process-wide, so these tests run one after another.</summary>
+/// <summary>The tests that point the Hetzner client, the DigitalOcean client, the Cloudflare client or the public-IP
+/// lookup at a stand-in server: those roots are process-wide, so these tests run one after another.</summary>
 [CollectionDefinition(Name, DisableParallelization = true)]
 public sealed class HetznerCollection
 {

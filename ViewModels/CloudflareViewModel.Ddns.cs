@@ -174,7 +174,7 @@ public partial class CloudflareViewModel
     private void RefreshDdns()
     {
         var svc = DdnsService.Instance;
-        // the Hetzner tool shows and manages its own jobs
+        // the Hetzner and DigitalOcean tools show and manage their own jobs
         var jobs = svc.Jobs.Where(j => j.Provider == DdnsProvider.Cloudflare).ToList();
         _ddnsByRecord = new Dictionary<string, DdnsJobInfo>(StringComparer.OrdinalIgnoreCase);
         foreach (var j in jobs) _ddnsByRecord[DdnsRecordKey(j.ZoneId, j.RecordId)] = j;

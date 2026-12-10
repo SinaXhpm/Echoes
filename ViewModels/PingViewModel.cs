@@ -132,8 +132,8 @@ public partial class PingViewModel : ObservableObject
         else Start();
     }
 
-    /// <summary>Another tool hands over a host (the Hetzner tool's server): pinged at once in Ping mode, as if it were
-    /// typed and started. A run going on stops first.</summary>
+    /// <summary>Another tool hands over a host (a Hetzner server, a DigitalOcean droplet): pinged at once in Ping
+    /// mode, as if it were typed and started. A run going on stops first.</summary>
     public void PingHost(string host)
     {
         if (string.IsNullOrWhiteSpace(host)) return;

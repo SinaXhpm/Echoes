@@ -6,9 +6,9 @@ using System.Text;
 namespace Echoes.Tests.Support;
 
 /// <summary>
-/// A small HTTP/1.1 server on the loopback address for API clients under test (Hetzner, Cloudflare, the IP services):
-/// every request is recorded and answered by the test's handler. Connections stay open between requests, as a real
-/// API's do.
+/// A small HTTP/1.1 server on the loopback address for API clients under test (Hetzner, DigitalOcean, Cloudflare, the
+/// IP services): every request is recorded and answered by the test's handler. Connections stay open between
+/// requests, as a real API's do.
 /// </summary>
 internal sealed class MockHttp : IDisposable
 {

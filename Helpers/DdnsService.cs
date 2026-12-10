@@ -31,6 +31,7 @@ public enum DdnsProvider
 {
     Cloudflare,
     Hetzner,
+    DigitalOcean,
 }
 
 /// <summary>A read-only snapshot of one dynamic-DNS job, for the UI.</summary>
@@ -42,10 +43,11 @@ public sealed class DdnsJobInfo
     public string Account { get; init; } = string.Empty;
     /// <summary>Fingerprint of the account's credentials (<see cref="DdnsService.AccountKeyOf"/>), not a secret.</summary>
     public string AccountKey { get; init; } = string.Empty;
-    /// <summary>Cloudflare: the zone's 32-hex id. Hetzner: the zone's number.</summary>
+    /// <summary>Cloudflare: the zone's 32-hex id. Hetzner: the zone's number. DigitalOcean: the domain's name.</summary>
     public string ZoneId { get; init; } = string.Empty;
     public string ZoneName { get; init; } = string.Empty;
-    /// <summary>Cloudflare: the record's 32-hex id. Hetzner: the record set's id, "name/TYPE" ("www/A", "@/AAAA").</summary>
+    /// <summary>Cloudflare: the record's 32-hex id. Hetzner: the record set's id, "name/TYPE" ("www/A", "@/AAAA").
+    /// DigitalOcean: the record's number.</summary>
     public string RecordId { get; init; } = string.Empty;
     public string RecordName { get; init; } = string.Empty;
     /// <summary>A or AAAA.</summary>
@@ -78,8 +80,9 @@ public sealed class DdnsPublicIp
 }
 
 /// <summary>
-/// Dynamic DNS for Cloudflare and Hetzner: keeps chosen A / AAAA records on this device's public IP. Runs while Echoes
-/// runs — the desktop tray included — every <see cref="Interval"/>, right away at start and shortly after a network change.
+/// Dynamic DNS for Cloudflare, Hetzner and DigitalOcean: keeps chosen A / AAAA records on this device's public IP. Runs
+/// while Echoes runs — the desktop tray included — every <see cref="Interval"/>, right away at start and shortly after a
+/// network change.
 ///
 /// <para>It must work after a restart WITHOUT the master password (the vault stays locked), so each job keeps its own
 /// copy of only what the update needs: the account's API token (or Global API key + email) and proxy settings — sealed
@@ -90,14 +93,16 @@ public sealed class DdnsPublicIp
 /// <para>Each job names its <see cref="DdnsProvider"/>. Cloudflare jobs are saved exactly as before the provider came
 /// (no "prov" field, which reads as Cloudflare), so a list saved by an older build loads unchanged. A Hetzner job keeps
 /// one record set (zone number + "name/TYPE") holding a single value; it is changed with set_records only when the
-/// value differs, and a set with several values is left alone with an error, since replacing them would lose data.</para>
+/// value differs, and a set with several values is left alone with an error, since replacing them would lose data. A
+/// DigitalOcean job keeps one record (domain name + record number; DdnsService.DigitalOcean.cs). A provider's own
+/// keys, check and errors live in a file of its own; this one only names it where jobs are told apart.</para>
 ///
 /// <para>The public IP is asked directly (never through the account's proxy) and cross-checked between independent
 /// services (<see cref="DdnsIpDetector"/>); a record is written only when they agree and the record differs. The API
 /// calls go through the account's proxy, like everything else the account does. Failures back off (a refused token or a
 /// missing permission much longer than a network error).</para>
 /// </summary>
-public sealed class DdnsService
+public sealed partial class DdnsService
 {
     public const string SettingKey = "ddns.jobs";
     public const int MaxJobs = 50;
@@ -176,10 +181,14 @@ public sealed class DdnsService
         public static Credentials ForHetzner(string? token, string? proxy, string? proxyUser, string? proxyPass)
             => new(DdnsProvider.Hetzner, true, token, null, null, proxy, proxyUser, proxyPass);
 
+        /// <summary>A DigitalOcean account's personal access token and proxy.</summary>
+        public static Credentials ForDigitalOcean(string? token, string? proxy, string? proxyUser, string? proxyPass)
+            => new(DdnsProvider.DigitalOcean, true, token, null, null, proxy, proxyUser, proxyPass);
+
         private Credentials(DdnsProvider provider, bool useToken, string? token, string? email, string? key, string? proxy, string? proxyUser, string? proxyPass)
         {
             Provider = provider;
-            if (provider == DdnsProvider.Hetzner) useToken = true;   // a project has a token, nothing else
+            if (provider != DdnsProvider.Cloudflare) useToken = true;   // only Cloudflare also signs in with a key; the others have a token, nothing else
             UseToken = useToken;
             // only the sign-in method in use is kept
             Token = useToken ? (token ?? string.Empty).Trim() : string.Empty;
@@ -200,7 +209,12 @@ public sealed class DdnsService
         public string ProxyPass { get; }
 
         public bool IsUsable => UseToken ? Token.Length > 0 : Email.Length > 0 && Key.Length > 0;
-        public string AccountKey => Provider == DdnsProvider.Hetzner ? HetznerKeyOf(Token) : AccountKeyOf(UseToken, Token, Email, Key);
+        public string AccountKey => Provider switch
+        {
+            DdnsProvider.Hetzner => HetznerKeyOf(Token),
+            DdnsProvider.DigitalOcean => DigitalOceanKeyOf(Token),
+            _ => AccountKeyOf(UseToken, Token, Email, Key),
+        };
 
         internal bool SameAs(Credentials o)
             => Provider == o.Provider && UseToken == o.UseToken && Token == o.Token && Email == o.Email && Key == o.Key
@@ -218,7 +232,7 @@ public sealed class DdnsService
                 ["proxyUser"] = ProxyUser,
                 ["proxyPass"] = ProxyPass,
             };
-            if (Provider == DdnsProvider.Hetzner) o["prov"] = "hetzner";   // a Cloudflare copy stays as it always was
+            if (ProviderName(Provider) is { } prov) o["prov"] = prov;   // a Cloudflare copy stays as it always was
             return SecretProtector.Protect(o.ToJsonString());
         }
 
@@ -235,14 +249,8 @@ public sealed class DdnsService
             try
             {
                 if (JsonNode.Parse(json) is not JsonObject o) return null;
-                var provider = CfJson.Str(o["prov"]) switch
-                {
-                    "" => DdnsProvider.Cloudflare,
-                    "hetzner" => DdnsProvider.Hetzner,
-                    _ => (DdnsProvider?)null,   // a provider of a newer build: not one this build can call
-                };
-                if (provider is null) return null;
-                var c = new Credentials(provider.Value, CfJson.Bool(o["useToken"]), CfJson.Str(o["token"]), CfJson.Str(o["email"]), CfJson.Str(o["key"]),
+                if (ProviderOf(CfJson.Str(o["prov"])) is not { } provider) return null;   // a provider of a newer build
+                var c = new Credentials(provider, CfJson.Bool(o["useToken"]), CfJson.Str(o["token"]), CfJson.Str(o["email"]), CfJson.Str(o["key"]),
                                         CfJson.Str(o["proxy"]), CfJson.Str(o["proxyUser"]), CfJson.Str(o["proxyPass"]));
                 return c.IsUsable ? c : null;
             }
@@ -295,6 +303,33 @@ public sealed class DdnsService
         type = id[(slash + 1)..];
         return HetznerApi.IsRrName(name) && type is "A" or "AAAA";
     }
+
+    /// <summary>A provider's name in a saved job and in its sealed credentials ("prov"). None for Cloudflare: its jobs
+    /// were saved before providers existed and are still written that way.</summary>
+    private static string? ProviderName(DdnsProvider provider) => provider switch
+    {
+        DdnsProvider.Hetzner => "hetzner",
+        DdnsProvider.DigitalOcean => "digitalocean",
+        _ => null,
+    };
+
+    /// <summary>The provider a saved "prov" names; null for one of a newer build (not one this build can call).</summary>
+    private static DdnsProvider? ProviderOf(string prov) => prov switch
+    {
+        "" => DdnsProvider.Cloudflare,
+        "hetzner" => DdnsProvider.Hetzner,
+        "digitalocean" => DdnsProvider.DigitalOcean,
+        _ => null,
+    };
+
+    /// <summary>A job's zone and record keys as its provider keeps them (Add and the load check them alike).</summary>
+    private static bool IsJobKey(DdnsProvider provider, string? zoneId, string? recordId, string type) => provider switch
+    {
+        DdnsProvider.Cloudflare => CloudflareApi.IsId(zoneId) && CloudflareApi.IsId(recordId),
+        DdnsProvider.Hetzner => IsHetznerZoneKey(zoneId) && TrySplitRrsetId(recordId, out _, out var setType) && setType == type,
+        DdnsProvider.DigitalOcean => IsDigitalOceanZoneKey(zoneId) && IsDigitalOceanRecordKey(recordId),
+        _ => false,
+    };
 
     // ================================================================ reading
 
@@ -362,11 +397,12 @@ public sealed class DdnsService
     private static DateTimeOffset? Time(long unix) => unix > 0 ? DateTimeOffset.FromUnixTimeSeconds(unix) : null;
     private static long Now => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-    // Cloudflare ids are hex (any case); a Hetzner record set id holds a type, which is upper-case by definition.
+    // Cloudflare ids are hex (any case); a Hetzner record set id holds a type, which is upper-case by definition, and a
+    // DigitalOcean record id is a number.
     private Job? Find(DdnsProvider provider, string zoneId, string recordId)
         => _jobs.FirstOrDefault(j => j.Provider == provider
                                      && string.Equals(j.ZoneId, zoneId, StringComparison.OrdinalIgnoreCase)
-                                     && string.Equals(j.RecordId, recordId, provider == DdnsProvider.Hetzner ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase));
+                                     && string.Equals(j.RecordId, recordId, provider == DdnsProvider.Cloudflare ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
 
     // ================================================================ changing
 
@@ -375,17 +411,23 @@ public sealed class DdnsService
     /// refreshed), else a readable reason. The first check runs right away.
     /// </summary>
     /// <remarks>The provider is the credentials' one. Hetzner: <paramref name="zoneId"/> is the zone's number and
-    /// <paramref name="recordId"/> the record set's "name/TYPE" (its type must be <paramref name="type"/>).</remarks>
+    /// <paramref name="recordId"/> the record set's "name/TYPE" (its type must be <paramref name="type"/>).
+    /// DigitalOcean: <paramref name="zoneId"/> is the domain's name (lower-case ASCII) and <paramref name="recordId"/>
+    /// the record's number.</remarks>
     public string? Add(Credentials cred, string accountName, string zoneId, string zoneName, string recordId, string recordName,
                        string type, string? currentContent = null)
     {
-        if (!cred.IsUsable) return cred.Provider == DdnsProvider.Hetzner ? "This project has no API token." : "This account has no API token or key.";
+        if (!cred.IsUsable)
+            return cred.Provider switch
+            {
+                DdnsProvider.Cloudflare => "This account has no API token or key.",
+                DdnsProvider.Hetzner => "This project has no API token.",
+                _ => "This account has no API token.",
+            };
         type = (type ?? string.Empty).ToUpperInvariant();
         if (type is not ("A" or "AAAA")) return "Only A and AAAA records can follow your public IP.";
         var provider = cred.Provider;
-        if (provider == DdnsProvider.Hetzner
-                ? !IsHetznerZoneKey(zoneId) || !TrySplitRrsetId(recordId, out _, out var setType) || setType != type
-                : !CloudflareApi.IsId(zoneId) || !CloudflareApi.IsId(recordId))
+        if (!IsJobKey(provider, zoneId, recordId, type))
             return "This record can't be kept updated (unknown zone or record id).";
         EnsureLoaded();
         lock (_gate)
@@ -400,7 +442,7 @@ public sealed class DdnsService
                     Provider = provider,
                     Id = Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant(),
                     ZoneId = zoneId.ToLowerInvariant(),
-                    RecordId = provider == DdnsProvider.Hetzner ? recordId : recordId.ToLowerInvariant(),
+                    RecordId = provider == DdnsProvider.Cloudflare ? recordId.ToLowerInvariant() : recordId,
                     Type = type,
                     RecordIp = DdnsIpDetector.Canonical(currentContent) ?? string.Empty,
                 };
@@ -560,21 +602,8 @@ public sealed class DdnsService
     {
         string zone = CfJson.Str(o["zone"]), rec = CfJson.Str(o["rec"]), type = CfJson.Str(o["type"]);
         // no "prov": a job saved before providers existed, which is Cloudflare's
-        DdnsProvider provider;
-        switch (CfJson.Str(o["prov"]))
-        {
-            case "":
-                provider = DdnsProvider.Cloudflare;
-                if (!CloudflareApi.IsId(zone) || !CloudflareApi.IsId(rec)) return null;
-                break;
-            case "hetzner":
-                provider = DdnsProvider.Hetzner;
-                if (!IsHetznerZoneKey(zone) || !TrySplitRrsetId(rec, out _, out var setType) || setType != type) return null;
-                break;
-            default:
-                return null;   // a provider of a newer build
-        }
-        if (type is not ("A" or "AAAA")) return null;
+        if (ProviderOf(CfJson.Str(o["prov"])) is not { } provider) return null;   // a provider of a newer build
+        if (type is not ("A" or "AAAA") || !IsJobKey(provider, zone, rec, type)) return null;
         string id = CfJson.Str(o["id"]);
         var job = new Job
         {
@@ -584,7 +613,7 @@ public sealed class DdnsService
             AccountKey = CfJson.Str(o["acctKey"]),
             ZoneId = zone.ToLowerInvariant(),
             ZoneName = Clip(CfJson.Str(o["zoneName"]), 253),
-            RecordId = provider == DdnsProvider.Hetzner ? rec : rec.ToLowerInvariant(),
+            RecordId = provider == DdnsProvider.Cloudflare ? rec.ToLowerInvariant() : rec,
             RecordName = Clip(CfJson.Str(o["name"]), 253),
             Type = type,
             Cred = CfJson.Str(o["cred"]),
@@ -649,7 +678,7 @@ public sealed class DdnsService
                 },
             };
             // Cloudflare jobs are written as they always were (an older build reads them back unchanged)
-            if (j.Provider == DdnsProvider.Hetzner) o["prov"] = "hetzner";
+            if (ProviderName(j.Provider) is { } prov) o["prov"] = prov;
             arr.Add((JsonNode)o);
         }
         ProfileService.Instance.SetSetting(SettingKey, SecretProtector.Protect(arr.ToJsonString()));
@@ -892,9 +921,12 @@ public sealed class DdnsService
         {
             lock (_gate) job.NeedsAccount = true;
             Finish(job, DdnsState.Error,
-                   job.Provider == DdnsProvider.Hetzner
-                       ? "Its saved token can't be opened on this device. Open the Hetzner tool once (with this project in it, confirmed as yours) to resume."
-                       : "Its saved token can't be opened on this device. Unlock Cloudflare in Echoes once (with this account in it) to resume.",
+                   job.Provider switch
+                   {
+                       DdnsProvider.Hetzner => "Its saved token can't be opened on this device. Open the Hetzner tool once (with this project in it, confirmed as yours) to resume.",
+                       DdnsProvider.DigitalOcean => "Its saved token can't be opened on this device. Open the DigitalOcean tool once (with this account in it, confirmed as yours) to resume.",
+                       _ => "Its saved token can't be opened on this device. Unlock Cloudflare in Echoes once (with this account in it) to resume.",
+                   },
                    Backoff.Refused);
             return;
         }
@@ -902,6 +934,11 @@ public sealed class DdnsService
         if (job.Provider == DdnsProvider.Hetzner)
         {
             await CheckHetznerAsync(job, creds, zoneId, recordId, address, ct).ConfigureAwait(false);
+            return;
+        }
+        if (job.Provider == DdnsProvider.DigitalOcean)
+        {
+            await CheckDigitalOceanAsync(job, creds, zoneId, recordId, address, ct).ConfigureAwait(false);
             return;
         }
 

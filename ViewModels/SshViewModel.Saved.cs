@@ -66,9 +66,10 @@ public partial class SshViewModel
     }
 
     /// <summary>
-    /// Another tool hands over a host (the Hetzner tool's server). A saved server with that address is picked (its own
-    /// user, key and password); otherwise the form gets the address on port 22 with no password, so a password typed
-    /// for another server never goes to this one. Never connects, and does nothing while a session is live.
+    /// Another tool hands over a host (a Hetzner server, a DigitalOcean droplet). A saved server with that address is
+    /// picked (its own user, key and password); otherwise the form gets the address on port 22 with no password, so a
+    /// password typed for another server never goes to this one. Never connects, and does nothing while a session is
+    /// live.
     /// </summary>
     public void Prefill(string host)
     {

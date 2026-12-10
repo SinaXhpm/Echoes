@@ -149,6 +149,8 @@ public partial class BackupViewModel : ObservableObject
         ["ssh.servers/forwards"] = "saved SSH servers' port forwards (not imported)",
         ["hetzner.projects"] = "Hetzner projects' dynamic DNS (confirm each project in the Hetzner tool)",
         ["hetzner.projects/proxy"] = "Hetzner projects' proxy",
+        ["digitalocean.accounts"] = "DigitalOcean accounts' dynamic DNS (confirm each account in the DigitalOcean tool)",
+        ["digitalocean.accounts/proxy"] = "DigitalOcean accounts' proxy",
     };
 
     private static string Describe(ProfileService.ImportReport? report)

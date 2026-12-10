@@ -149,6 +149,14 @@ public static class ToolCatalog
                 "DNS zones and records, zone files, and dynamic DNS",
                 "Several projects, their API tokens kept encrypted",
             }, "Hetzner Console, hcloud CLI"),
+        new("DIGITALOCEAN", Web, "DigitalOcean", "DigitalOcean", "Droplets, firewalls and DNS", "IcoDigitalOcean", false, null,
+            new[]
+            {
+                "Droplets: status, addresses, and power on, reboot or shut down",
+                "Cloud firewalls: see and edit the rules, add your own IP",
+                "Domains and records, zone files, and dynamic DNS",
+                "Several accounts, their API tokens kept encrypted",
+            }, "DigitalOcean control panel, doctl"),
         new("TELEGRAM BOT", Web, "Telegram Bot", "Telegram Bot", "Call any Bot API method", "IcoTelegram", true, null,
             new[]
             {

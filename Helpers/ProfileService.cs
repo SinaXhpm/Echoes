@@ -349,14 +349,15 @@ public sealed class ProfileService : ISettings
         disabled.Add(key);
     }
 
-    // The Hetzner tool's projects (one sealed JSON value: names, API tokens, proxies). A backup may be someone else's: its
-    // projects come in marked "restored", so dynamic DNS doesn't take their tokens until the user confirms each project
-    // in the Hetzner tool (a planted project + record set would have this device write its public IP into another
-    // person's DNS), and their proxies come in switched off. A value that is neither carried nor plain JSON was sealed
-    // by another install and can't open here anyway (HetznerStore also treats any value it didn't seal as restored).
-    private static void DisarmHetznerImport(Dictionary<string, string> settings, List<string> disabled)
+    // A cloud tool's projects or accounts (one sealed JSON value each: names, API tokens, proxies; HetznerStore,
+    // DigitalOceanStore). A backup may be someone else's: they come in marked "restored", so dynamic DNS doesn't take
+    // their tokens until the user confirms each one in its tool (a planted account + record would have this device write
+    // its public IP into another person's DNS), and their proxies come in switched off. A value that is neither carried
+    // nor plain JSON was sealed by another install and can't open here anyway (the stores also treat any value they
+    // didn't seal as restored).
+    private static void DisarmCloudImport(Dictionary<string, string> settings, List<string> disabled, string key,
+                                          Func<string, List<string>, string?> disarm)
     {
-        const string key = HetznerStore.SettingKey;
         if (!settings.TryGetValue(key, out var value) || value.Length == 0) return;
         bool carried = value.StartsWith(BackupPlainPrefix, StringComparison.Ordinal);
         string json;
@@ -368,10 +369,10 @@ public sealed class ProfileService : ISettings
         else if (value.TrimStart().StartsWith('{')) json = value;
         else return;
 
-        string? rewritten = HetznerStore.DisarmJson(json, disabled);
+        string? rewritten = disarm(json, disabled);
         if (rewritten is null)
         {
-            settings.Remove(key);   // unreadable: the Hetzner tool would ignore it anyway
+            settings.Remove(key);   // unreadable: its tool would ignore it anyway
             return;
         }
         settings[key] = carried ? BackupPlainPrefix + Convert.ToBase64String(Encoding.UTF8.GetBytes(rewritten)) : rewritten;
@@ -443,7 +444,8 @@ public sealed class ProfileService : ISettings
 
         var disabled = new List<string>();
         DisarmCurlSavedImport(settings, disabled);   // before the sealing below: it reads the carried plain JSON
-        DisarmHetznerImport(settings, disabled);     // likewise
+        DisarmCloudImport(settings, disabled, HetznerStore.SettingKey, HetznerStore.DisarmJson);             // likewise
+        DisarmCloudImport(settings, disabled, DigitalOceanStore.SettingKey, DigitalOceanStore.DisarmJson);
 
         // Secrets the backup carries in the clear (see ExportForBackup) are sealed again with this install's key.
         foreach (var key in settings.Keys.ToList())
