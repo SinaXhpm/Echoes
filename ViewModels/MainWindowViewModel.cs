@@ -165,12 +165,22 @@ public partial class MainViewModel : ObservableObject
 
         if (r.Url is not null) LatestReleaseUrl = r.Url;
         LatestVersion = r.Version!;
-        IsUpdateAvailable = Version.TryParse(r.Version, out var latest) && Version.TryParse(CurrentVersion, out var current)
-                            && latest > current;
+        (IsUpdateAvailable, UpdateDetail) = DescribeRelease(LatestVersion, CurrentVersion, at);
         UpdateState = IsUpdateAvailable ? UpdateCheckState.Available : UpdateCheckState.UpToDate;
-        UpdateDetail = IsUpdateAvailable
-            ? $"v{LatestVersion} is out (you have v{CurrentVersion}) · {at}"
-            : $"Latest release: v{LatestVersion} · checked {at}";
+    }
+
+    /// <summary>Whether <paramref name="latest"/> (GitHub's "Latest" release) is an update, and the About box's line for
+    /// it. A build newer than that release (a pre-release not promoted yet) is told so, instead of being shown an older
+    /// version as the latest one.</summary>
+    internal static (bool Available, string Detail) DescribeRelease(string latest, string current, string at)
+    {
+        int newer = Version.TryParse(latest, out var l) && Version.TryParse(current, out var c) ? l.CompareTo(c) : 0;
+        return newer switch
+        {
+            > 0 => (true, $"v{latest} is out (you have v{current}) · {at}"),
+            < 0 => (false, $"Up to date: v{current} is newer than GitHub's latest release (v{latest}) · checked {at}"),
+            _ => (false, $"Latest release: v{latest} · checked {at}"),
+        };
     }
 
     private readonly record struct ReleaseCheck(string? Version, string? Url, (string Short, string Full)? Error);
