@@ -62,6 +62,10 @@ public static class ServiceScanner
         or 995 or 2083 or 2087 or 2096 or 2484 or 4443 or 5061 or 5223 or 5986 or 6443 or 6697 or 7443 or 8443
         or 8834 or 9443;
 
+    // A network printer's raw print ports (JetDirect / AppSocket, 9100-9107): it prints whatever arrives there, so a
+    // probe would come out on paper. nmap's version scan leaves them out too (Exclude T:9100-9107).
+    internal static bool IsPrintPort(int p) => p is >= 9100 and <= 9107;
+
     // Ports where a silent server is almost certainly HTTP: wait only briefly for a greeting before asking.
     private static bool IsHttpPort(int p) => p is 80 or 81 or 591 or 593 or 3000 or 5000 or 5601 or 7001 or 8000
         or 8008 or 8080 or 8081 or 8088 or 8090 or 8180 or 8443 or 8888 or 9000 or 9090 or 9200 or 10000;
@@ -159,6 +163,9 @@ public static class ServiceScanner
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(ct);
         budget.CancelAfter(Math.Clamp(timeoutMs * 4, 3000, 10000));
         var bct = budget.Token;
+
+        // 0. A printer's print port: nothing is sent and nothing awaited, the port's name is all it gets.
+        if (IsPrintPort(port)) return info;
 
         try
         {

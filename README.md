@@ -270,7 +270,7 @@ A fast and accurate TCP / UDP port scanner that reports ports the way nmap does.
 - **Targets:** IPs, host names, ranges (`10.0.0.1-50`) and CIDR blocks (`10.0.0.0/24`), IPv4 and IPv6. Paste any text and the addresses are picked out of it.
 - **Ports:** ready-made lists (top 20 / 100 / 1000), your own ranges, and `U:` for UDP ports.
 - **Clear results:** open, closed or filtered, with the reason for each.
-- **Service and version detection** (`-sV`), real UDP probes (DNS, NTP, SNMP, SSDP, NetBIOS, SIP, STUN, …), reverse DNS, and the device maker (from the MAC address, on Windows and Linux) on your local network.
+- **Service and version detection** (`-sV`), real UDP probes (DNS, NTP, SNMP, SSDP, NetBIOS, SIP, STUN, …), reverse DNS, and the device maker (from the MAC address, on Windows and Linux) on your local network. Like nmap, it sends nothing to the raw print ports (9100-9107), where a network printer prints whatever it receives.
 - Host discovery before scanning (`-Pn` to skip it), ping-only sweeps (`-sn`) and nmap-style timing templates.
 - **Choose the interface** (`-e`): every probe (discovery, TCP, UDP, version detection) leaves from the adapter you pick, to scan the network behind Wi-Fi, Ethernet or a VPN. A probe that can't leave from it is reported as undetermined with the reason, never as filtered.
 - **No fake open ports:** tarpits, proxies and antivirus interception are detected and flagged.
