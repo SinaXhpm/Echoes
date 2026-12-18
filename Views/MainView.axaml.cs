@@ -7,6 +7,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
@@ -267,12 +268,26 @@ public partial class MainView : UserControl
         if (ToolCatalog.Find(tag) is { } tool) ShowTool(tool, null);
     }
 
-    // A card in the launcher: the tool opens in the new tab it was picked in, ready to type in.
-    private void OpenFromLauncher(ToolInfo tool)
+    // A tile on the board: the tool opens in the new tab it was picked in, ready to type in. It goes to its open tab when
+    // it has one, so a second pick doesn't quietly pile up tabs; with Ctrl (Cmd) held it opens another. A target typed on
+    // the board goes with it, into the box it belongs in.
+    private void OpenFromLauncher(ToolInfo tool, bool newTab = false)
     {
-        var tab = TabFor(tool, reuseOpen: false);
+        RecordRecent(tool);
+        var tab = TabFor(tool, reuseOpen: !newTab);
         Place(tab, Current is { IsNewTab: true } blank ? blank : null);
+        HandTarget(tool, tab);
+        LauncherSearch.Text = string.Empty;   // the next new tab opens on a clean board
         FocusPage(tab);
+    }
+
+    // What the board's box held goes into the tool's own box where it can use it (ToolTarget, IToolTarget): Ping opens on
+    // the host, cURL on the URL, the scanner on the range. Nothing is run: the tool is left ready, as a pick always was.
+    private void HandTarget(ToolInfo tool, NavTabItem tab)
+    {
+        if (!_target.IsAddress || _vm is null || _target.Verb(tool.Tag) is null) return;
+        BuildPage(tab, _vm);
+        if (tab.ViewModel is IToolTarget takes) takes.TakeTarget(_target.For(tool.Tag));
     }
 
     // A tool picked in the launcher is about to be used: its first field takes the keys (Ping's host, DNS's domain, the
@@ -657,85 +672,301 @@ public partial class MainView : UserControl
 
     // ---- launcher ----
 
-    private readonly List<(ToolInfo Tool, Panel Tile)> _tiles = new();
+    // profile keys: the tools pinned to the top of the launcher and the ones opened last, both '|'-separated tags
+    private const string LauncherPinsKey = "launcher.pinned", LauncherRecentKey = "launcher.recent";
+
+    /// <summary>One tile on the board: the tool it opens, the pieces of it that change as the box is typed in (the name
+    /// carries the found words, the line under it what the tool would do with a target, the key cap what Alt opens) and
+    /// the pill that says it has a tab.</summary>
+    private sealed record LaunchCard(ToolInfo Tool, Panel Tile, Button Card, TextBlock Name, TextBlock Verb,
+                                     Border KeyCap, TextBlock KeyText, TextBlock OpenText);
+
+    private readonly List<LaunchCard> _tiles = new();
     private readonly List<(TextBlock Heading, List<Panel> Tiles)> _groups = new();
+    private readonly List<LaunchCard> _hits = new();   // the tiles Alt+1 … Alt+9 open, in the order they lie on the page
+    private List<string> _pins = new(), _recent = new();
+    private bool _prefsRead, _quickDirty = true;
+    private string[] _words = Array.Empty<string>();
+    private Target _target = Target.None;              // what the box holds, when it is a thing to work on
+    private KeyModifiers _clickMods;                   // what was held on the click a tile is about to answer
     private ToolInfo? _bestMatch;
 
+    // The pinned and recently used lists, read once from the profile (tools that are gone are dropped).
+    private void EnsurePrefs()
+    {
+        if (_prefsRead) return;
+        _prefsRead = true;
+        var profile = ProfileService.Instance;
+        _pins = LauncherPrefs.Read(profile.GetSetting(LauncherPinsKey), LauncherPrefs.PinCap, Known);
+        _recent = LauncherPrefs.Read(profile.GetSetting(LauncherRecentKey), LauncherPrefs.RecentCap, Known);
+
+        static bool Known(string tag) => ToolCatalog.Find(tag) is not null;
+    }
+
     // A heading and its cards per group, in catalog order, built the first time a new tab shows; LauncherPanel lays them
-    // out.
+    // out. The chips over them (pinned, recent) are built with them and again whenever either list changes.
     private void BuildLauncher()
     {
-        if (_tiles.Count > 0) return;
-        List<Panel>? tiles = null;
-        string? group = null;
-        foreach (var tool in ToolCatalog.All)
+        if (_tiles.Count == 0)
         {
-            if (tiles is null || tool.Group != group)
+            List<Panel>? tiles = null;
+            string? group = null;
+            foreach (var tool in ToolCatalog.All)
             {
-                group = tool.Group;
-                var heading = new TextBlock { Text = group };
-                heading.Classes.Add("launchGroup");
-                LauncherStack.Children.Add(heading);
-                _groups.Add((heading, tiles = new List<Panel>()));
+                if (tiles is null || tool.Group != group)
+                {
+                    group = tool.Group;
+                    var heading = new TextBlock { Text = group };
+                    heading.Classes.Add("launchGroup");
+                    LauncherStack.Children.Add(heading);
+                    _groups.Add((heading, tiles = new List<Panel>()));
+                }
+                var card = MakeTile(tool);
+                LauncherStack.Children.Add(card.Tile);
+                tiles.Add(card.Tile);
+                _tiles.Add(card);
             }
-            var tile = MakeTile(tool);
-            LauncherStack.Children.Add(tile);
-            tiles.Add(tile);
-            _tiles.Add((tool, tile));
         }
+        if (_quickDirty) BuildQuick();
         LayoutLauncher();
     }
 
-    // The cards fill the height the launcher has below its search box, when they fit in it with room to spare.
+    // The cards fill the height the launcher has below its search box and its chips, when they fit in it with room to
+    // spare. While a search is typed they keep their own height: a page showing two cards would stretch them absurdly.
     private void LayoutLauncher()
     {
         double height = LauncherScroll.Bounds.Height;
-        LauncherStack.FitHeight = height > 0 ? Math.Max(0, height - 10) : double.PositiveInfinity;
+        double quick = LauncherQuick.IsVisible ? Math.Max(LauncherQuick.Bounds.Height, LauncherQuick.DesiredSize.Height) : 0;
+        LauncherStack.FitHeight = height > 0 && _words.Length == 0
+            ? Math.Max(0, height - 10 - quick)
+            : double.PositiveInfinity;
     }
 
-    private Panel MakeTile(ToolInfo tool)
+    // ---- launcher: pinned and recent ----
+
+    // The chips over the cards: the pinned tools, then the ones opened last (a pinned tool is left out of that row, it is
+    // already a click away). Nothing is drawn when both lists are empty, so a first start looks as it always did.
+    private void BuildQuick()
+    {
+        EnsurePrefs();
+        _quickDirty = false;
+        LauncherQuick.Children.Clear();
+        var recent = _recent.Where(tag => !_pins.Contains(tag, StringComparer.Ordinal)).ToList();
+        if (_pins.Count > 0) LauncherQuick.Children.Add(MakeChipRow("Pinned", _pins));
+        if (recent.Count > 0) LauncherQuick.Children.Add(MakeChipRow("Recent", recent));
+        LauncherQuick.IsVisible = LauncherQuick.Children.Count > 0 && _words.Length == 0;
+        LayoutLauncher();
+    }
+
+    private Control MakeChipRow(string label, IReadOnlyList<string> tags)
+    {
+        var text = new TextBlock { Text = label };
+        text.Classes.Add("launchRowLabel");
+        var chips = new WrapPanel();
+        foreach (string tag in tags)
+            if (ToolCatalog.Find(tag) is { } tool) chips.Children.Add(MakeChip(tool));
+        Grid.SetColumn(chips, 1);
+        return new Grid
+        {
+            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            Margin = new Thickness(0, 0, 0, 4),
+            Children = { text, chips },
+        };
+    }
+
+    private Button MakeChip(ToolInfo tool)
+    {
+        var name = new TextBlock { Text = tool.Title };
+        Grid.SetColumn(name, 1);
+        var chip = new Button
+        {
+            Content = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                Children = { MakeBadge(tool, chip: true), name },
+            },
+        };
+        chip.Classes.Add("launchChip");
+        AutomationProperties.SetName(chip, tool.Title);
+        ToolTip.SetTip(chip, tool.Summary);
+        chip.AddHandler(PointerPressedEvent, OnPickPressed, RoutingStrategies.Tunnel);
+        chip.AddHandler(KeyDownEvent, OnPickKey, RoutingStrategies.Tunnel);
+        chip.Click += (_, _) => OpenPicked(tool);
+        chip.ContextFlyout = PinMenu(tool, chip);
+        return chip;
+    }
+
+    // The tool's glyph in its own color (ToolCatalog.Hue, as on its tab): the board's badge, the smaller chip one, or the
+    // middle size the details popover shows.
+    private Border MakeBadge(ToolInfo tool, bool chip = false, bool tile = false)
     {
         var glyph = new Avalonia.Controls.Shapes.Path { Data = Glyph(tool.IconKey) };
         glyph.Classes.Add("ico");
         var badge = new Border { Child = glyph, VerticalAlignment = VerticalAlignment.Center };
         badge.Classes.Add("launchBadge");
-        badge.Classes.Add(HueOf(tool));
-        var name = new TextBlock { Text = tool.Title };
-        name.Classes.Add("launchTitle");
-        var line = new TextBlock { Text = tool.Summary };
-        line.Classes.Add("launchSummary");
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0), Children = { name, line } };
-        Grid.SetColumn(text, 1);
-        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { badge, text } };
+        if (chip) badge.Classes.Add("chip");
+        if (tile) badge.Classes.Add("tile");
+        badge.Classes.Add("hue" + ToolCatalog.Hue(tool.Tag));
+        return badge;
+    }
 
-        var card = new Button { Content = row };
+    // Right-click a tile or a chip: read what the tool does, pin it over the board, or unpin it; a tool that opens in many
+    // tabs can be asked for a further one here too (the same as Ctrl+click on the tile).
+    private MenuFlyout PinMenu(ToolInfo tool, Control? anchor = null)
+    {
+        var pin = new MenuItem();
+        pin.Click += (_, _) => TogglePin(tool);
+        var menu = new MenuFlyout();
+        if (anchor is not null)
+        {
+            var about = new MenuItem { Header = "What " + tool.Title + " does" };
+            about.Click += (_, _) => ShowDetails(tool, anchor);
+            menu.Items.Add(about);
+        }
+        menu.Items.Add(pin);
+        if (tool.AllowsMany)
+        {
+            var another = new MenuItem { Header = "Open in a new tab" };
+            another.Click += (_, _) => OpenFromLauncher(tool, newTab: true);
+            menu.Items.Add(another);
+        }
+        menu.Opening += (_, _) =>
+        {
+            EnsurePrefs();
+            bool pinned = _pins.Contains(tool.Tag, StringComparer.Ordinal);
+            bool full = _pins.Count >= LauncherPrefs.PinCap;
+            pin.Header = pinned ? "Unpin" : full ? "Pin (the row is full)" : "Pin to the top";
+            pin.IsEnabled = pinned || !full;
+        };
+        return menu;
+    }
+
+    private void TogglePin(ToolInfo tool)
+    {
+        EnsurePrefs();
+        var next = LauncherPrefs.TogglePin(_pins, tool.Tag, out _);
+        if (next.SequenceEqual(_pins, StringComparer.Ordinal)) return;
+        _pins = next;
+        ProfileService.Instance.SetSetting(LauncherPinsKey, LauncherPrefs.Write(_pins));
+        QuickChanged();
+    }
+
+    // A tool that was opened goes to the front of the Recent row. Opening the same one again only moves it up, so the
+    // setting is written only when the row really changed.
+    private void RecordRecent(ToolInfo tool)
+    {
+        EnsurePrefs();
+        var next = LauncherPrefs.Touch(_recent, tool.Tag);
+        if (next.SequenceEqual(_recent, StringComparer.Ordinal)) return;
+        _recent = next;
+        ProfileService.Instance.SetSetting(LauncherRecentKey, LauncherPrefs.Write(_recent));
+        QuickChanged();
+    }
+
+    // The chips are built again, posted: a chip or a card is usually in the middle of answering the click that changed
+    // the rows, and clearing them under it would take the clicked control out of the tree. A launcher that isn't showing
+    // waits for the next one to open (BuildLauncher).
+    private void QuickChanged()
+    {
+        _quickDirty = true;
+        Dispatcher.UIThread.Post(() =>
+        {
+            if (_quickDirty && IsLauncherOpen) BuildQuick();
+        }, DispatcherPriority.Background);
+    }
+
+    // ---- launcher: the cards ----
+
+    // One tool on the board: its glyph in its own color, its name under it, and the line that says what it would do with
+    // what is in the box. What the tool is for is its tooltip now that the whole catalog is on one page; the (!) popover
+    // it used to have a button for is in the tile's own menu (PinMenu).
+    private LaunchCard MakeTile(ToolInfo tool)
+    {
+        var name = new TextBlock();
+        name.Classes.Add("launchTitle");
+        var verb = new TextBlock();
+        verb.Classes.Add("launchVerb");
+        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { MakeBadge(tool, tile: true), name, verb } };
+
+        var card = new Button { Content = stack };
         card.Classes.Add("launchCard");
         AutomationProperties.SetName(card, tool.Title);
         AutomationProperties.SetHelpText(card, tool.Summary);
-        card.Click += (_, _) => OpenFromLauncher(tool);
+        ToolTip.SetTip(card, tool.Summary);
+        card.AddHandler(PointerPressedEvent, OnPickPressed, RoutingStrategies.Tunnel);
+        card.AddHandler(KeyDownEvent, OnPickKey, RoutingStrategies.Tunnel);
+        card.Click += (_, _) => OpenPicked(tool);
+        card.ContextFlyout = PinMenu(tool, card);
 
-        var info = new Button { Content = "!" };
-        info.Classes.Add("launchInfo");
-        ToolTip.SetTip(info, "About " + tool.Title);
-        AutomationProperties.SetName(info, "About " + tool.Title);
-        info.Click += (_, _) => ShowDetails(tool, info);
+        var keyText = new TextBlock();
+        var keyCap = new Border { Child = keyText };
+        keyCap.Classes.Add("launchKey");
 
-        var dot = new Ellipse();
-        dot.Classes.Add("launchDot");
+        var openText = new TextBlock { Text = "Open" };
+        var openPill = new Border { Child = openText };
+        openPill.Classes.Add("launchOpen");
 
-        var tile = new Panel { Children = { card, info, dot } };
+        var tile = new Panel { Children = { card, keyCap, openPill } };
         tile.Classes.Add("launchTile");
-        return tile;
+        var made = new LaunchCard(tool, tile, card, name, verb, keyCap, keyText, openText);
+        WriteCard(made, Array.Empty<string>());
+        return made;
+    }
+
+    // What was held when a card or chip was clicked, or when Enter or Space picked it: Ctrl (Cmd) asks for a tab of its
+    // own. Button.Click says nothing about the keyboard, so it is taken on the way in and used by the click that follows.
+    private void OnPickPressed(object? sender, PointerPressedEventArgs e) => _clickMods = e.KeyModifiers;
+
+    private void OnPickKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Enter or Key.Space) _clickMods = e.KeyModifiers;
+    }
+
+    private void OpenPicked(ToolInfo tool)
+    {
+        var held = _clickMods;
+        _clickMods = KeyModifiers.None;
+        OpenFromLauncher(tool, held.HasFlag(Command));
+    }
+
+    /// <summary>A tile's name, with the words a search found marked. Written again on every change to the box; with
+    /// nothing typed, or with a target in it, it is plain text.</summary>
+    private static void WriteCard(LaunchCard card, IReadOnlyList<string> words)
+    {
+        Mark(card.Name, card.Tool.Title, words);
+
+        static void Mark(TextBlock block, string text, IReadOnlyList<string> words)
+        {
+            block.Inlines ??= new InlineCollection();
+            block.Inlines.Clear();
+            if (words.Count == 0)
+            {
+                block.Text = text;
+                return;
+            }
+            // every place a word was found, so overlapping words make one marked stretch
+            var found = new bool[text.Length];
+            foreach (string word in words)
+                for (int at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); at >= 0;
+                     at = text.IndexOf(word, at + 1, StringComparison.OrdinalIgnoreCase))
+                    for (int i = at; i < at + word.Length && i < text.Length; i++) found[i] = true;
+            block.Text = null;
+            for (int start = 0; start < text.Length;)
+            {
+                int end = start;
+                while (end < text.Length && found[end] == found[start]) end++;
+                var run = new Run(text[start..end]);
+                if (found[start]) run.Classes.Add("hit");
+                block.Inlines.Add(run);
+                start = end;
+            }
+        }
     }
 
     // The (!) popover: what the tool does, its main features, what it is like, how its tabs work, and Open.
     private void ShowDetails(ToolInfo tool, Control anchor)
     {
-        var glyph = new Avalonia.Controls.Shapes.Path { Data = Glyph(tool.IconKey) };
-        glyph.Classes.Add("ico");
-        var badge = new Border { Child = glyph, VerticalAlignment = VerticalAlignment.Center };
-        badge.Classes.Add("launchBadge");
-        badge.Classes.Add(HueOf(tool));
+        var badge = MakeBadge(tool);
         var title = new TextBlock { Text = tool.Title };
         title.Classes.Add("infoTitle");
         var summary = new TextBlock { Text = tool.Summary };
@@ -780,32 +1011,28 @@ public partial class MainView : UserControl
         }
     }
 
-    // Tools with a tab carry a dot, in the color of what runs in their tabs (the most pressing one: down, then waiting,
-    // then running) as the tabs show it.
+    // A tool with a tab says so on its card: "Open", or how many tabs it has, in the color of what runs in them (the most
+    // pressing one: down, then waiting, then running) as the tabs show it. Clicking such a card goes to that tab.
     private void MarkLauncher()
     {
         if (_tiles.Count == 0) return;
-        var open = new Dictionary<string, ToolState>(StringComparer.Ordinal);
+        var open = new Dictionary<string, (ToolState State, int Tabs)>(StringComparer.Ordinal);
         foreach (var tab in Tabs)
         {
             if (tab.Tool is not { } tool) continue;
-            open[tool.Tag] = open.TryGetValue(tool.Tag, out var other) && other > tab.State ? other : tab.State;
+            open.TryGetValue(tool.Tag, out var seen);
+            open[tool.Tag] = (seen.Tabs > 0 && seen.State > tab.State ? seen.State : tab.State, seen.Tabs + 1);
         }
-        foreach (var (tool, tile) in _tiles)
+        foreach (var card in _tiles)
         {
-            bool has = open.TryGetValue(tool.Tag, out var state);
-            tile.Classes.Set("open", has);
-            tile.Classes.Set("running", has && state == ToolState.Running);
-            tile.Classes.Set("waiting", has && state == ToolState.Waiting);
-            tile.Classes.Set("down", has && state == ToolState.Down);
+            bool has = open.TryGetValue(card.Tool.Tag, out var seen);
+            card.Tile.Classes.Set("open", has);
+            card.Tile.Classes.Set("running", has && seen.State == ToolState.Running);
+            card.Tile.Classes.Set("waiting", has && seen.State == ToolState.Waiting);
+            card.Tile.Classes.Set("down", has && seen.State == ToolState.Down);
+            if (has) card.OpenText.Text = seen.Tabs > 1 ? seen.Tabs + " tabs" : "Open";
         }
     }
-
-    // Each launcher group has a color for its cards' glyph badges, in launcher order: blue, violet, green, amber
-    // (Border.launchBadge.hue0 … hue3 in the XAML).
-    private static readonly List<string> GroupOrder = ToolCatalog.All.Select(t => t.Group).Distinct().ToList();
-
-    private static string HueOf(ToolInfo tool) => "hue" + Math.Max(0, GroupOrder.IndexOf(tool.Group)) % 4;
 
     // ---- launcher: search and keys ----
 
@@ -820,48 +1047,124 @@ public partial class MainView : UserControl
         }, DispatcherPriority.Background);
     }
 
-    // The cards that answer the search stay (ToolCatalog.Match), a group with none left goes with its heading, and the
-    // best match is marked: Enter opens it. With nothing typed every card shows and none is marked.
+    // What the box holds, read on every keystroke (ToolTarget), and what the board makes of it. Nothing is ever hidden or
+    // moved: a tool that can use it says what it would do ("ping it"), or stays lit because the words found it; the rest
+    // fade where they stand. The first nine that answer take a key cap (Alt and that number opens one), and the first of
+    // them is the one Enter opens. With the box empty every tile is itself again and the chips are back.
     private void FilterLauncher()
     {
         if (_tiles.Count == 0) return;
-        string query = (LauncherSearch.Text ?? string.Empty).Trim();
-        var words = query.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        ToolInfo? best = null;
-        int bestScore = 0;
-        foreach (var (tool, tile) in _tiles)
+        string typed = (LauncherSearch.Text ?? string.Empty).Trim();
+        _target = Target.Read(typed);
+        _words = _target.Kind == TargetKind.Words ? typed.Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
+
+        // what each tile would do with a target, or how well the words fit it
+        var verbs = new string?[_tiles.Count];
+        var scores = new int[_tiles.Count];
+        int answering = 0;
+        for (int i = 0; i < _tiles.Count; i++)
         {
-            int score = words.Length == 0 ? 1 : ToolCatalog.Match(tool, words);
-            tile.IsVisible = score > 0;
-            if (words.Length > 0 && score > bestScore)   // a tie goes to the first in launcher order
-            {
-                best = tool;
-                bestScore = score;
-            }
+            verbs[i] = _target.IsAddress ? _target.Verb(_tiles[i].Tool.Tag) : null;
+            scores[i] = _words.Length > 0 ? ToolCatalog.Match(_tiles[i].Tool, _words) : 0;
+            if (Answers(i)) answering++;
         }
-        _bestMatch = best;
-        foreach (var (tool, tile) in _tiles) tile.Classes.Set("best", ReferenceEquals(tool, best));
-        foreach (var (heading, tiles) in _groups) heading.IsVisible = tiles.Any(tile => tile.IsVisible);
-        LauncherHint.IsVisible = best is not null;
-        LauncherHint.Text = best is null ? null : "Enter opens " + best.Title;
-        LauncherEmpty.IsVisible = words.Length > 0 && best is null;
-        LauncherEmpty.Text = LauncherEmpty.IsVisible ? "No tool matches “" + query + "”." : null;
+
+        // What Enter opens: with a target, the tool its kind calls for (Target.Suggests), else the first that can use it;
+        // with words, the best match, a tie going to the first in board order.
+        int pick = -1;
+        for (int i = 0; i < _tiles.Count; i++)
+        {
+            if (!Answers(i)) continue;
+            if (_target.IsAddress)
+            {
+                if (pick < 0 || string.Equals(_tiles[i].Tool.Tag, _target.Suggests, StringComparison.Ordinal)) pick = i;
+            }
+            else if (pick < 0 || scores[i] > scores[pick]) pick = i;
+        }
+        _bestMatch = pick < 0 ? null : _tiles[pick].Tool;
+
+        // Nothing answers a search: the board stays as it is rather than fading whole, and the line under the box says so.
+        bool fade = answering > 0;
+        _hits.Clear();
+        for (int i = 0; i < _tiles.Count; i++)
+        {
+            var card = _tiles[i];
+            card.Tile.Classes.Set("dim", fade && !Answers(i));
+            card.Tile.Classes.Set("best", i == pick);
+            card.Verb.Text = verbs[i] ?? string.Empty;
+            WriteCard(card, _words);
+            bool numbered = fade && Answers(i) && _hits.Count < 9;
+            if (numbered) _hits.Add(card);
+            card.KeyCap.IsVisible = numbered;
+            if (numbered) card.KeyText.Text = _hits.Count.ToString(CultureInfo.InvariantCulture);
+        }
+
+        LauncherQuick.IsVisible = _target.Kind == TargetKind.None && LauncherQuick.Children.Count > 0;
+        LauncherHint.IsVisible = _bestMatch is not null;
+        LauncherHint.Text = _bestMatch is null ? null
+            : _target.IsAddress ? "Enter opens " + _bestMatch.Title + " with it"
+            : _hits.Count > 1 ? "Enter opens " + _bestMatch.Title + "  ·  Alt+1…9"   // the key caps on the tiles
+            : "Enter opens " + _bestMatch.Title;
+        SayTarget(typed, answering);
+        LayoutLauncher();
+
+        bool Answers(int i) => _target.IsAddress ? verbs[i] is not null : scores[i] > 0;
     }
 
-    private IEnumerable<Button> ShownCards()
-        => _tiles.Where(t => t.Tile.IsVisible).Select(t => t.Tile.Children[0]).OfType<Button>();
+    // The line under the box: what the box's text was taken for and how many tools can use it (with, where the history
+    // knows it, the last tool it was typed into), or why a search finds nothing. Nothing is looked up or resolved here:
+    // it says only what the app already knows.
+    private void SayTarget(string typed, int answering)
+    {
+        string? said = null, kind = null;
+        if (_target.IsAddress)
+        {
+            kind = _target.Named;
+            said = answering == 1 ? "1 tool can use it" : answering + " tools can use it";
+            if (LastUsedIn(_target.Text) is { } before) said += "  ·  you had it in " + before;
+        }
+        else if (_words.Length > 0 && answering == 0)
+        {
+            said = "No tool answers “" + typed + "”. Try what you want to do: ports, certificate, speed.";
+        }
+        LauncherKind.IsVisible = kind is not null;
+        LauncherKindText.Text = kind;
+        LauncherSaid.Text = said;
+        LauncherNote.IsVisible = said is not null;
+    }
 
-    // In the search box: Enter opens the best match, Escape empties the box (with it empty the shell's Escape applies:
-    // back to the tab before), Down goes to the first card.
+    // The tool this target was last typed into, where one of them has it in its history (ToolInfo.SubjectKey).
+    private static string? LastUsedIn(string target)
+    {
+        foreach (var tool in ToolCatalog.All)
+        {
+            if (tool.SubjectKey is not { } key) continue;
+            foreach (string was in HistoryService.Instance.Get(key))
+                if (string.Equals(was, target, StringComparison.OrdinalIgnoreCase)) return tool.Title;
+        }
+        return null;
+    }
+
+    private IEnumerable<Button> ShownCards() => _tiles.Where(card => card.Tile.IsVisible).Select(card => card.Card);
+
+    // In the search box: Enter opens the best match (with Ctrl, or Cmd, in a tab of its own), Alt and a number the card
+    // carrying it, Escape empties the box (with it empty the shell's Escape applies: back to the tab before), Down goes
+    // to the first card.
     private void OnSearchKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.KeyModifiers != KeyModifiers.None) return;
-        if (e.Key == Key.Enter && _bestMatch is { } tool)
+        if (TryNumberKey(e))
         {
             e.Handled = true;
-            OpenFromLauncher(tool);
+            return;
         }
-        else if (e.Key == Key.Escape && !string.IsNullOrEmpty(LauncherSearch.Text))
+        if (e.Key == Key.Enter && _bestMatch is { } tool && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == Command))
+        {
+            e.Handled = true;
+            OpenFromLauncher(tool, e.KeyModifiers == Command);
+            return;
+        }
+        if (e.KeyModifiers != KeyModifiers.None) return;
+        if (e.Key == Key.Escape && !string.IsNullOrEmpty(LauncherSearch.Text))
         {
             e.Handled = true;
             LauncherSearch.Text = string.Empty;
@@ -873,10 +1176,26 @@ public partial class MainView : UserControl
         }
     }
 
+    // Alt and a number opens the card carrying that key cap (they show while a search is typed); with Ctrl (Cmd) held
+    // too, in a tab of its own.
+    private bool TryNumberKey(KeyEventArgs e)
+    {
+        if (!e.KeyModifiers.HasFlag(KeyModifiers.Alt) || e.Key is < Key.D1 or > Key.D9) return false;
+        int at = e.Key - Key.D1;
+        if (at >= _hits.Count) return false;
+        OpenFromLauncher(_hits[at].Tool, e.KeyModifiers.HasFlag(Command));
+        return true;
+    }
+
     // On a card: the arrows walk the cards as they lie on the page (groups sit side by side, so the next card in the
     // catalog isn't always the one to the right); up from the top row is the search box.
     private void OnCardKeyDown(object? sender, KeyEventArgs e)
     {
+        if (TryNumberKey(e))
+        {
+            e.Handled = true;
+            return;
+        }
         if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
         if (e.Source is not Button from || !from.Classes.Contains("launchCard")) return;
         var cards = ShownCards().ToList();

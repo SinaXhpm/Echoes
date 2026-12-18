@@ -235,6 +235,46 @@ public static class ToolCatalog
     public static ToolInfo? Find(string? tag) => tag is not null && s_byTag.TryGetValue(tag, out var tool) ? tool : null;
 
     /// <summary>
+    /// Every tool's colour, kept for ever so a tab is found by its colour alone: the name of a <c>Hue.*</c> brush in
+    /// Styles/Tokens.axaml ("Blue" → <c>Hue.Blue</c>), which the tab's glyph and the chosen tab's top line take.
+    /// <para>Twelve hues for twenty-four tools: each one is used twice, by tools of different groups whose glyphs look
+    /// nothing alike. The tools that stand for a company take its colour (Cloudflare orange, Hetzner red).</para>
+    /// </summary>
+    public static string Hue(string? tag) => tag is not null && s_hues.TryGetValue(tag, out string? hue) ? hue : "Blue";
+
+    private static readonly Dictionary<string, string> s_hues = new(StringComparer.Ordinal)
+    {
+        // Diagnose
+        ["PING"] = "Blue",
+        ["DOCTOR"] = "Red",
+        ["DNS"] = "Sky",
+        ["SCANNER"] = "Purple",
+        ["CHECK-HOST"] = "Teal",
+        ["MONITOR"] = "Green",
+        ["NETWORK"] = "Indigo",
+        ["CAPTURE"] = "Cyan",
+        ["DEVICE"] = "Amber",
+        ["SPEED TEST"] = "Orange",
+        // Web & API
+        ["CURL"] = "Lime",
+        ["TLS"] = "Pink",
+        ["IP INFO"] = "Sky",
+        ["CLOUDFLARE"] = "Orange",
+        ["HETZNER"] = "Red",
+        ["DIGITALOCEAN"] = "Blue",
+        ["TELEGRAM BOT"] = "Cyan",
+        // Serve & Connect
+        ["SSH"] = "Green",
+        ["SOCKET"] = "Teal",
+        ["WEB SERVER"] = "Indigo",
+        ["PROXY"] = "Purple",
+        // Workspace
+        ["STRING LAB"] = "Pink",
+        ["NOTES"] = "Amber",
+        ["DATA"] = "Lime",
+    };
+
+    /// <summary>
     /// How well a tool answers the launcher's search; 0 when it doesn't. Every word has to be found somewhere: in the
     /// tool's name, its line on what it does, the tools it stands in for ("dig" finds DNS, "nmap" the scanner), its
     /// details or its group. A name that starts with the word counts most, then a later word of the name, then the

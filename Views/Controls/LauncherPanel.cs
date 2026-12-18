@@ -15,6 +15,8 @@ namespace Echoes.Views.Controls;
 /// below (<see cref="FitHeight"/>), the cards grow taller, by up to <see cref="MaxGrow"/>, to fill it.
 /// Children, in order: a <see cref="TextBlock"/> starts a group (its heading), the controls after it are its cards. Hidden
 /// ones take no place (the shell hides a heading whose cards are all hidden by a search).
+/// With <see cref="Board"/> set there is no packing: every group takes the whole width, its tiles in rows across it, one
+/// group under the last, so a tile keeps its place on the page whatever is typed.
 /// </summary>
 public sealed class LauncherPanel : Panel
 {
@@ -26,9 +28,12 @@ public sealed class LauncherPanel : Panel
         AvaloniaProperty.Register<LauncherPanel, double>(nameof(FitHeight), double.PositiveInfinity);
     public static readonly StyledProperty<double> MaxGrowProperty =
         AvaloniaProperty.Register<LauncherPanel, double>(nameof(MaxGrow), 16);
+    public static readonly StyledProperty<bool> BoardProperty =
+        AvaloniaProperty.Register<LauncherPanel, bool>(nameof(Board));
 
     static LauncherPanel()
-        => AffectsMeasure<LauncherPanel>(MinColumnWidthProperty, MaxColumnsProperty, FitHeightProperty, MaxGrowProperty);
+        => AffectsMeasure<LauncherPanel>(MinColumnWidthProperty, MaxColumnsProperty, FitHeightProperty, MaxGrowProperty,
+                                         BoardProperty);
 
     /// <summary>The narrowest a column may be: a card's name and line still read in full.</summary>
     public double MinColumnWidth { get => GetValue(MinColumnWidthProperty); set => SetValue(MinColumnWidthProperty, value); }
@@ -40,6 +45,9 @@ public sealed class LauncherPanel : Panel
 
     /// <summary>How much taller than they need a card may grow to fill <see cref="FitHeight"/>.</summary>
     public double MaxGrow { get => GetValue(MaxGrowProperty); set => SetValue(MaxGrowProperty, value); }
+
+    /// <summary>Every group across the whole width, under the last: the board, where a tile never moves.</summary>
+    public bool Board { get => GetValue(BoardProperty); set => SetValue(BoardProperty, value); }
 
     /// <summary>How many columns the cards were last laid out in.</summary>
     public int Columns => _columns;
@@ -134,6 +142,15 @@ public sealed class LauncherPanel : Panel
     private void Pack()
     {
         int count = _groups.Count;
+        if (Board)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                _groups[i].Span = _columns;
+                _bands.Add((i, 1, (_groups[i].Cards.Count + _columns - 1) / _columns));
+            }
+            return;
+        }
         if (count > 12)
         {
             for (int i = 0; i < count; i++)

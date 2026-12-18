@@ -332,13 +332,17 @@
 			<Setter Property="Margin" Value="0,0,4,0"/>
 		</Style>
 
-		<!-- ===== Launcher (a new tab, and the page the app opens on with no tabs saved): a search box, then every tool as a
-		     card, a block per group, in as many equal columns as the width holds (three as the window opens, two when
-		     narrow, four when wide). Blocks share a row where that leaves no gaps (LauncherPanel): Diagnose in two columns
-		     beside Web & API, Serve & Connect beside Workspace. The cards line up across the page, and grow a little taller
-		     to fill it when there is room. A card is [glyph badge] name over one line on what it does, with a (!) button
-		     in its corner that opens the details, and a dot when the tool has a tab (green while it runs, as on the tab).
-		     Built on first use (BuildLauncher). ===== -->
+		<!-- ===== Launcher (a new tab, and the page the app opens on with no tabs saved): the board. A box at the top, then
+		     every tool as a small tile - its glyph in the tool's own colour over its name - in rows across the page, a group
+		     under the last, all of them on one screen (LauncherPanel in Board mode; the tiles grow to fill the height when
+		     there is room). A tile never moves: whatever is typed, nothing is hidden or re-ordered, so a tool stays where
+		     the hand learned it.
+		     The box takes the thing you want to work on as readily as a tool's name (ToolTarget). Type a host, an address,
+		     a URL or a range and every tile that can use it says what it would do with it ("ping it", "scan its ports");
+		     the ones that cannot fade in place. Enter opens the first of them with the target already in its box. Type
+		     words instead and the tools that answer them stay lit, the found words marked in their names.
+		     A tile also says when its tool has a tab ("Open", or how many), in the colour of what runs there. Right-click
+		     one to pin it, open another tab, or read what the tool does. Built on first use (BuildLauncher). ===== -->
 		<Style Selector="TextBlock.launchGroup">
 			<Setter Property="FontSize" Value="11"/>
 			<Setter Property="FontWeight" Value="SemiBold"/>
@@ -351,12 +355,12 @@
 			<Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 			<Setter Property="CornerRadius" Value="{StaticResource Radius.Md}"/>
-			<Setter Property="Padding" Value="7,5,30,5"/>
-			<Setter Property="Margin" Value="2.5"/>
+			<Setter Property="Padding" Value="6,7"/>
+			<Setter Property="Margin" Value="3"/>
 			<Setter Property="MinHeight" Value="0"/>
 			<Setter Property="HorizontalAlignment" Value="Stretch"/>
 			<Setter Property="VerticalAlignment" Value="Stretch"/>
-			<Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+			<Setter Property="HorizontalContentAlignment" Value="Center"/>
 			<Setter Property="VerticalContentAlignment" Value="Center"/>
 			<!-- the card under the keyboard is tinted like the chosen tab (below); Fluent's square white frame around a
 			     rounded card goes -->
@@ -374,49 +378,121 @@
 			<Setter Property="Background" Value="{DynamicResource Nav.Selected}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
 		</Style>
-		<!-- the glyph's badge, tinted with its group's color (hue0-3: blue, violet, green, amber; MainView.HueOf), as
-		     Submarine tints its folders -->
+		<!-- The glyph's badge, in the tool's own color (ToolCatalog.Hue, as its tab's glyph): the same twelve hues the
+		     tabs use, so a tool is found by its color on this page and recognized on the tab it opens. The hue classes
+		     below are shared by the chips of the Pinned and Recent rows. -->
 		<Style Selector="Border.launchBadge">
 			<Setter Property="Width" Value="26"/>
 			<Setter Property="Height" Value="26"/>
 			<Setter Property="CornerRadius" Value="{StaticResource Radius.Md}"/>
-			<Setter Property="Background" Value="{DynamicResource Accent.Soft}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource Accent.Border}"/>
+			<Setter Property="Background" Value="{DynamicResource Hue.Blue.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Blue.Edge}"/>
 			<Setter Property="BorderThickness" Value="1"/>
 		</Style>
 		<Style Selector="Border.launchBadge > Path.ico">
 			<Setter Property="RenderTransform" Value="scale(0.6667)"/>
 			<Setter Property="Margin" Value="-4"/>
 			<Setter Property="StrokeThickness" Value="2.3"/>
-			<Setter Property="Stroke" Value="{DynamicResource Accent.Text}"/>
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Blue}"/>
 			<Setter Property="HorizontalAlignment" Value="Center"/>
 		</Style>
-		<Style Selector="Border.launchBadge.hue1">
-			<Setter Property="Background" Value="{DynamicResource Violet.Soft}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource Violet.Border}"/>
+		<!-- the board's own badge, a little larger: with only the name beside it, the colour is what the eye lands on -->
+		<Style Selector="Border.launchBadge.tile">
+			<Setter Property="Width" Value="30"/>
+			<Setter Property="Height" Value="30"/>
 		</Style>
-		<Style Selector="Border.launchBadge.hue1 > Path.ico">
-			<Setter Property="Stroke" Value="{DynamicResource Violet}"/>
+		<Style Selector="Border.launchBadge.tile > Path.ico">
+			<Setter Property="RenderTransform" Value="scale(0.75)"/>
+			<Setter Property="Margin" Value="-3"/>
 		</Style>
-		<Style Selector="Border.launchBadge.hue2">
-			<Setter Property="Background" Value="{DynamicResource Success.Soft}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource Success.Border}"/>
+		<Style Selector="Border.launchBadge.hueSky">
+			<Setter Property="Background" Value="{DynamicResource Hue.Sky.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Sky.Edge}"/>
 		</Style>
-		<Style Selector="Border.launchBadge.hue2 > Path.ico">
-			<Setter Property="Stroke" Value="{DynamicResource Success}"/>
+		<Style Selector="Border.launchBadge.hueSky > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Sky}"/>
 		</Style>
-		<Style Selector="Border.launchBadge.hue3">
-			<Setter Property="Background" Value="{DynamicResource Warning.Soft}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource Warning.Border}"/>
+		<Style Selector="Border.launchBadge.hueCyan">
+			<Setter Property="Background" Value="{DynamicResource Hue.Cyan.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Cyan.Edge}"/>
 		</Style>
-		<Style Selector="Border.launchBadge.hue3 > Path.ico">
-			<Setter Property="Stroke" Value="{DynamicResource Warning}"/>
+		<Style Selector="Border.launchBadge.hueCyan > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Cyan}"/>
 		</Style>
+		<Style Selector="Border.launchBadge.hueTeal">
+			<Setter Property="Background" Value="{DynamicResource Hue.Teal.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Teal.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueTeal > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Teal}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueGreen">
+			<Setter Property="Background" Value="{DynamicResource Hue.Green.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Green.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueGreen > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Green}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueLime">
+			<Setter Property="Background" Value="{DynamicResource Hue.Lime.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Lime.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueLime > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Lime}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueAmber">
+			<Setter Property="Background" Value="{DynamicResource Hue.Amber.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Amber.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueAmber > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Amber}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueOrange">
+			<Setter Property="Background" Value="{DynamicResource Hue.Orange.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Orange.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueOrange > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Orange}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueRed">
+			<Setter Property="Background" Value="{DynamicResource Hue.Red.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Red.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueRed > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Red}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.huePink">
+			<Setter Property="Background" Value="{DynamicResource Hue.Pink.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Pink.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.huePink > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Pink}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.huePurple">
+			<Setter Property="Background" Value="{DynamicResource Hue.Purple.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Purple.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.huePurple > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Purple}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueIndigo">
+			<Setter Property="Background" Value="{DynamicResource Hue.Indigo.Soft}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Hue.Indigo.Edge}"/>
+		</Style>
+		<Style Selector="Border.launchBadge.hueIndigo > Path.ico">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Indigo}"/>
+		</Style>
+		<!-- the name under the badge: two lines where it needs them ("History & Backup"), the rest trimmed -->
 		<Style Selector="TextBlock.launchTitle">
 			<Setter Property="FontSize" Value="12.5"/>
 			<Setter Property="FontWeight" Value="Medium"/>
 			<Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+			<Setter Property="TextAlignment" Value="Center"/>
+			<Setter Property="TextWrapping" Value="Wrap"/>
+			<Setter Property="MaxLines" Value="2"/>
 			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+			<Setter Property="LineHeight" Value="15"/>
+			<Setter Property="Margin" Value="0,5,0,0"/>
 		</Style>
 		<Style Selector="TextBlock.launchSummary">
 			<Setter Property="FontSize" Value="11.5"/>
@@ -424,57 +500,139 @@
 			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
 			<Setter Property="Margin" Value="0,1,0,0"/>
 		</Style>
-		<!-- the (!) in a card's corner: a small ring, the mark inside -->
-		<Style Selector="Button.launchInfo">
-			<Setter Property="Width" Value="18"/>
-			<Setter Property="Height" Value="18"/>
-			<Setter Property="MinWidth" Value="0"/>
-			<Setter Property="MinHeight" Value="0"/>
-			<Setter Property="Padding" Value="0"/>
-			<Setter Property="Margin" Value="0,8,8,0"/>
-			<Setter Property="CornerRadius" Value="9"/>
-			<Setter Property="BorderThickness" Value="1"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
-			<Setter Property="Background" Value="{DynamicResource Bg.Card}"/>
-			<Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+		<!-- What this tool would do with what was typed ("ping it"), under its name while a target is in the box; it keeps
+		     its line when there is nothing to say, so no tile moves as you type. -->
+		<Style Selector="TextBlock.launchVerb">
 			<Setter Property="FontSize" Value="11"/>
-			<Setter Property="FontWeight" Value="Bold"/>
+			<Setter Property="Foreground" Value="{DynamicResource Accent.Text}"/>
+			<Setter Property="TextAlignment" Value="Center"/>
+			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+			<Setter Property="LineHeight" Value="13"/>
+			<Setter Property="Height" Value="13"/>
+			<Setter Property="Margin" Value="0,2,0,0"/>
+		</Style>
+		<!-- a tool that can do nothing with what was typed fades, where it stands -->
+		<Style Selector="Panel.launchTile.dim">
+			<Setter Property="Opacity" Value="0.35"/>
+		</Style>
+		<!-- A tool that already has a tab says so in words, in the tile's top corner ("Open", or "2 tabs"): clicking the
+		     tile goes to that tab, and Ctrl+click opens another. The pill takes the tab's own color while something runs,
+		     as the small dot did before it. -->
+		<Style Selector="Border.launchOpen">
+			<Setter Property="IsVisible" Value="False"/>
+			<Setter Property="CornerRadius" Value="7"/>
+			<Setter Property="Padding" Value="5,0,5,1"/>
+			<Setter Property="Margin" Value="0,7,7,0"/>
 			<Setter Property="HorizontalAlignment" Value="Right"/>
 			<Setter Property="VerticalAlignment" Value="Top"/>
-			<Setter Property="HorizontalContentAlignment" Value="Center"/>
-			<Setter Property="VerticalContentAlignment" Value="Center"/>
-		</Style>
-		<Style Selector="Button.launchInfo:pointerover /template/ ContentPresenter#PART_ContentPresenter">
-			<Setter Property="Background" Value="{DynamicResource Nav.Selected}"/>
-			<Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
-			<Setter Property="Foreground" Value="{DynamicResource Accent.Text}"/>
-		</Style>
-		<Style Selector="Button.launchInfo:pressed /template/ ContentPresenter#PART_ContentPresenter">
-			<Setter Property="Background" Value="{DynamicResource Nav.Pressed}"/>
-		</Style>
-		<Style Selector="Ellipse.launchDot">
-			<Setter Property="Width" Value="6"/>
-			<Setter Property="Height" Value="6"/>
-			<Setter Property="Margin" Value="0,0,14,10"/>
-			<Setter Property="HorizontalAlignment" Value="Right"/>
-			<Setter Property="VerticalAlignment" Value="Bottom"/>
-			<!-- grey for a tab that is open and idle (blue on a tab means "finished while you were away") -->
-			<Setter Property="Fill" Value="{DynamicResource Text.Muted}"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
+			<Setter Property="Background" Value="{DynamicResource Bg.App}"/>
 			<Setter Property="IsHitTestVisible" Value="False"/>
-			<Setter Property="IsVisible" Value="False"/>
 		</Style>
-		<Style Selector="Panel.launchTile.open > Ellipse.launchDot">
+		<Style Selector="Border.launchOpen > TextBlock">
+			<Setter Property="FontSize" Value="10"/>
+			<Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+		</Style>
+		<Style Selector="Panel.launchTile.open > Border.launchOpen">
 			<Setter Property="IsVisible" Value="True"/>
 		</Style>
-		<!-- a tab of the tool runs something: the dot takes the tab's color -->
-		<Style Selector="Panel.launchTile.running > Ellipse.launchDot">
-			<Setter Property="Fill" Value="{DynamicResource Success}"/>
+		<Style Selector="Panel.launchTile.running > Border.launchOpen">
+			<Setter Property="BorderBrush" Value="{DynamicResource Success.Border}"/>
 		</Style>
-		<Style Selector="Panel.launchTile.waiting > Ellipse.launchDot">
-			<Setter Property="Fill" Value="{DynamicResource Warning}"/>
+		<Style Selector="Panel.launchTile.running > Border.launchOpen > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource Success}"/>
 		</Style>
-		<Style Selector="Panel.launchTile.down > Ellipse.launchDot">
-			<Setter Property="Fill" Value="{DynamicResource Danger}"/>
+		<Style Selector="Panel.launchTile.waiting > Border.launchOpen">
+			<Setter Property="BorderBrush" Value="{DynamicResource Warning.Border}"/>
+		</Style>
+		<Style Selector="Panel.launchTile.waiting > Border.launchOpen > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+		</Style>
+		<Style Selector="Panel.launchTile.down > Border.launchOpen">
+			<Setter Property="BorderBrush" Value="{DynamicResource Danger.Border}"/>
+		</Style>
+		<Style Selector="Panel.launchTile.down > Border.launchOpen > TextBlock">
+			<Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+		</Style>
+
+		<!-- While something is typed the first nine tiles that answer it carry their key: Alt and that number opens one
+		     without leaving the box (top left, opposite the Open pill; it goes when the box is emptied). -->
+		<Style Selector="Border.launchKey">
+			<Setter Property="IsVisible" Value="False"/>
+			<Setter Property="MinWidth" Value="16"/>
+			<Setter Property="Height" Value="16"/>
+			<Setter Property="Margin" Value="7,7,0,0"/>
+			<Setter Property="Padding" Value="3,0"/>
+			<Setter Property="CornerRadius" Value="4"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
+			<Setter Property="Background" Value="{DynamicResource Bg.App}"/>
+			<Setter Property="HorizontalAlignment" Value="Left"/>
+			<Setter Property="VerticalAlignment" Value="Top"/>
+			<Setter Property="IsHitTestVisible" Value="False"/>
+		</Style>
+		<Style Selector="Border.launchKey > TextBlock">
+			<Setter Property="FontSize" Value="10"/>
+			<Setter Property="HorizontalAlignment" Value="Center"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+		</Style>
+		<!-- the words the search found, in the name and the line under it -->
+		<Style Selector="Run.hit">
+			<Setter Property="Foreground" Value="{DynamicResource Accent.Text}"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+		</Style>
+
+		<!-- The two rows over the cards: the tools pinned there (right-click a card to pin one) and the ones opened last.
+		     Each is a chip: the tool's glyph in its own color and its name. Both rows go while a search is typed, so the
+		     results are the only thing on the page. -->
+		<Style Selector="TextBlock.launchRowLabel">
+			<Setter Property="FontSize" Value="11"/>
+			<Setter Property="FontWeight" Value="SemiBold"/>
+			<Setter Property="LetterSpacing" Value="0.3"/>
+			<Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="Width" Value="52"/>
+			<Setter Property="Margin" Value="6,0,0,0"/>
+		</Style>
+		<Style Selector="Button.launchChip">
+			<Setter Property="Background" Value="{DynamicResource Bg.Card}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
+			<Setter Property="BorderThickness" Value="1"/>
+			<Setter Property="CornerRadius" Value="13"/>
+			<Setter Property="Padding" Value="4,2,10,2"/>
+			<Setter Property="Margin" Value="0,0,5,0"/>
+			<Setter Property="MinHeight" Value="0"/>
+			<Setter Property="FocusAdorner" Value="{x:Null}"/>
+		</Style>
+		<Style Selector="Button.launchChip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+			<Setter Property="Background" Value="{DynamicResource Bg.CardHover}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Border.Strong}"/>
+		</Style>
+		<Style Selector="Button.launchChip:pressed /template/ ContentPresenter#PART_ContentPresenter">
+			<Setter Property="Background" Value="{DynamicResource Nav.Pressed}"/>
+		</Style>
+		<Style Selector="Button.launchChip:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+			<Setter Property="Background" Value="{DynamicResource Nav.Selected}"/>
+			<Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+		</Style>
+		<Style Selector="Button.launchChip TextBlock">
+			<Setter Property="FontSize" Value="11.5"/>
+			<Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="Margin" Value="6,0,0,0"/>
+		</Style>
+		<!-- the badge again, chip-sized: the hue classes above tint it -->
+		<Style Selector="Border.launchBadge.chip">
+			<Setter Property="Width" Value="20"/>
+			<Setter Property="Height" Value="20"/>
+			<Setter Property="CornerRadius" Value="6"/>
+		</Style>
+		<Style Selector="Border.launchBadge.chip > Path.ico">
+			<Setter Property="RenderTransform" Value="scale(0.5)"/>
+			<Setter Property="Margin" Value="-6"/>
+			<Setter Property="StrokeThickness" Value="2.6"/>
 		</Style>
 
 		<!-- the search box over the cards: a 16px magnifier at its start, and at its end what Enter opens. The card of
@@ -490,16 +648,14 @@
 			<Setter Property="FontSize" Value="{StaticResource Font.Small}"/>
 			<Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
 			<Setter Property="VerticalAlignment" Value="Center"/>
+			<Setter Property="MaxWidth" Value="240"/>
+			<Setter Property="TextTrimming" Value="CharacterEllipsis"/>
 			<Setter Property="Margin" Value="8,0,10,0"/>
 		</Style>
-		<Style Selector="TextBlock.launchEmpty">
-			<Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
-			<Setter Property="HorizontalAlignment" Value="Center"/>
-			<Setter Property="TextWrapping" Value="Wrap"/>
-			<Setter Property="Margin" Value="0,48,0,0"/>
-		</Style>
+		<!-- the tile Enter opens: the accent frame, and the tile itself lifted a little out of the board -->
 		<Style Selector="Panel.launchTile.best > Button.launchCard">
 			<Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
+			<Setter Property="Background" Value="{DynamicResource Nav.Selected}"/>
 		</Style>
 		<Style Selector="Panel.launchTile.best > Button.launchCard:pointerover /template/ ContentPresenter#PART_ContentPresenter">
 			<Setter Property="BorderBrush" Value="{DynamicResource Accent}"/>
@@ -533,17 +689,19 @@
 		</ctl:ShellTabControl.ItemsPanel>
 	</ctl:ShellTabControl>
 
-	<!-- the launcher, shown by a new tab, over the page below the bar (44, the bar's height); solid, so nothing under it shows -->
-	<Border Name="Launcher" Margin="0,44,0,0" Background="{DynamicResource Bg.App}"
+	<!-- the launcher, shown by a new tab, over the page below the bar (its top margin is the bar's height,
+	     MainView.FitLauncher); solid, so nothing under it shows -->
+	<Border Name="Launcher" Margin="0,49,0,0" Background="{DynamicResource Bg.App}"
 			IsVisible="{Binding $parent[views:MainView].IsLauncherOpen}">
-		<Grid RowDefinitions="Auto,*">
-			<!-- Find a tool by typing (the box has the focus when a new tab opens): its name, what it does, or a tool it
-			     stands in for (dig, nmap, Postman). Enter opens the best match, the arrows walk the cards. It stays put
-			     while the cards scroll; its width is the cards' (their 3 margin off each side of the 1240). -->
+		<Grid RowDefinitions="Auto,Auto,*">
+			<!-- The one box on the page (it has the focus when a new tab opens): what you want to work on - a host, an
+			     address, a URL, a range - or a tool's name, what you want to do, or a tool it stands in for (dig, nmap,
+			     Postman). Enter opens what it says at its end. It stays put while the board scrolls; its width is the
+			     tiles' (their 3 margin off each side of the 1240). -->
 			<Panel MaxWidth="1234" Margin="16,10,16,0">
 				<TextBox Name="LauncherSearch" Classes="field"
-						 PlaceholderText="Search tools: a name, a task, or a tool you know (dig, nmap, Postman)"
-						 AutomationProperties.Name="Search tools">
+						 PlaceholderText="A host, an address, a URL or a range — or what you want to do"
+						 AutomationProperties.Name="A target or a tool">
 					<TextBox.InnerLeftContent>
 						<Path Classes="ico launchSearchIco" Data="{StaticResource IcoScanner}"/>
 					</TextBox.InnerLeftContent>
@@ -552,13 +710,27 @@
 					</TextBox.InnerRightContent>
 				</TextBox>
 			</Panel>
-			<!-- the cards fill the height the scroller has (MainView.LayoutLauncher), less this panel's 2 + 8 margin -->
-			<ScrollViewer Grid.Row="1" Name="LauncherScroll" HorizontalScrollBarVisibility="Disabled"
+			<!-- under the box: what it made of what was typed ("domain · 11 tools can use it"), or why no tool answers it -->
+			<StackPanel Grid.Row="1" Name="LauncherNote" Orientation="Horizontal" Spacing="8" Margin="19,7,16,0"
+						IsVisible="False">
+				<Border Name="LauncherKind" Classes="badge accent" VerticalAlignment="Center">
+					<TextBlock Name="LauncherKindText"/>
+				</Border>
+				<TextBlock Name="LauncherSaid" Classes="launchSummary" VerticalAlignment="Center"
+						   TextTrimming="CharacterEllipsis"/>
+			</StackPanel>
+			<!-- the tiles fill the height the scroller has (MainView.LayoutLauncher), less this panel's 2 + 8 margin -->
+			<ScrollViewer Grid.Row="2" Name="LauncherScroll" HorizontalScrollBarVisibility="Disabled"
 						  VerticalScrollBarVisibility="Auto">
 				<Panel MaxWidth="1240" Margin="13,2,13,8" VerticalAlignment="Top">
-					<!-- (the groups' headings and cards: BuildLauncher) -->
-					<ctl:LauncherPanel Name="LauncherStack" MinColumnWidth="240" MaxColumns="4" MaxGrow="16"/>
-					<TextBlock Name="LauncherEmpty" Classes="launchEmpty" IsVisible="False"/>
+					<StackPanel>
+						<!-- the pinned tools, then the ones opened last, as chips (MainView.BuildQuick); both hidden
+						     while something is typed -->
+						<StackPanel Name="LauncherQuick" Margin="0,0,0,2"/>
+						<!-- (the groups' headings and tiles: BuildLauncher) -->
+						<ctl:LauncherPanel Name="LauncherStack" Board="True" MinColumnWidth="150" MaxColumns="7"
+										   MaxGrow="24"/>
+					</StackPanel>
 				</Panel>
 			</ScrollViewer>
 		</Grid>

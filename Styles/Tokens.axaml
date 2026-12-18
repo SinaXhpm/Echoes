@@ -135,6 +135,47 @@
                  own color with an accent line along its top -->
             <SolidColorBrush x:Key="Tab.Hover" Color="#111114"/>
             <SolidColorBrush x:Key="Tab.Pressed" Color="#17171B"/>
+
+            <!-- tool colors: every tool keeps one of these for ever, on its tab's glyph and the chosen tab's top line
+                 (ToolCatalog.Hue). Twelve hues around the wheel, far enough apart to tell at a glance. -->
+            <SolidColorBrush x:Key="Hue.Blue" Color="#60A5FA"/>
+            <SolidColorBrush x:Key="Hue.Sky" Color="#38BDF8"/>
+            <SolidColorBrush x:Key="Hue.Cyan" Color="#22D3EE"/>
+            <SolidColorBrush x:Key="Hue.Teal" Color="#2DD4BF"/>
+            <SolidColorBrush x:Key="Hue.Green" Color="#4ADE80"/>
+            <SolidColorBrush x:Key="Hue.Lime" Color="#A3E635"/>
+            <SolidColorBrush x:Key="Hue.Amber" Color="#FBBF24"/>
+            <SolidColorBrush x:Key="Hue.Orange" Color="#FB923C"/>
+            <SolidColorBrush x:Key="Hue.Red" Color="#F87171"/>
+            <SolidColorBrush x:Key="Hue.Pink" Color="#F472B6"/>
+            <SolidColorBrush x:Key="Hue.Purple" Color="#C084FC"/>
+            <SolidColorBrush x:Key="Hue.Indigo" Color="#818CF8"/>
+            <!-- the same twelve as a tool's badge in the launcher: the hue itself over the card (its alpha does the
+                 tinting, so one pair of values suits every card background) -->
+            <SolidColorBrush x:Key="Hue.Blue.Soft" Color="#2460A5FA"/>
+            <SolidColorBrush x:Key="Hue.Blue.Edge" Color="#5560A5FA"/>
+            <SolidColorBrush x:Key="Hue.Sky.Soft" Color="#2438BDF8"/>
+            <SolidColorBrush x:Key="Hue.Sky.Edge" Color="#5538BDF8"/>
+            <SolidColorBrush x:Key="Hue.Cyan.Soft" Color="#2422D3EE"/>
+            <SolidColorBrush x:Key="Hue.Cyan.Edge" Color="#5522D3EE"/>
+            <SolidColorBrush x:Key="Hue.Teal.Soft" Color="#242DD4BF"/>
+            <SolidColorBrush x:Key="Hue.Teal.Edge" Color="#552DD4BF"/>
+            <SolidColorBrush x:Key="Hue.Green.Soft" Color="#244ADE80"/>
+            <SolidColorBrush x:Key="Hue.Green.Edge" Color="#554ADE80"/>
+            <SolidColorBrush x:Key="Hue.Lime.Soft" Color="#24A3E635"/>
+            <SolidColorBrush x:Key="Hue.Lime.Edge" Color="#55A3E635"/>
+            <SolidColorBrush x:Key="Hue.Amber.Soft" Color="#24FBBF24"/>
+            <SolidColorBrush x:Key="Hue.Amber.Edge" Color="#55FBBF24"/>
+            <SolidColorBrush x:Key="Hue.Orange.Soft" Color="#24FB923C"/>
+            <SolidColorBrush x:Key="Hue.Orange.Edge" Color="#55FB923C"/>
+            <SolidColorBrush x:Key="Hue.Red.Soft" Color="#24F87171"/>
+            <SolidColorBrush x:Key="Hue.Red.Edge" Color="#55F87171"/>
+            <SolidColorBrush x:Key="Hue.Pink.Soft" Color="#24F472B6"/>
+            <SolidColorBrush x:Key="Hue.Pink.Edge" Color="#55F472B6"/>
+            <SolidColorBrush x:Key="Hue.Purple.Soft" Color="#24C084FC"/>
+            <SolidColorBrush x:Key="Hue.Purple.Edge" Color="#55C084FC"/>
+            <SolidColorBrush x:Key="Hue.Indigo.Soft" Color="#24818CF8"/>
+            <SolidColorBrush x:Key="Hue.Indigo.Edge" Color="#55818CF8"/>
             <!-- the caption buttons Avalonia draws at the bar's end on Windows / Linux (Fluent's own keys: hover, press,
                  glyph), and About and the theme switch in the same row: lifted under the pointer like a tab -->
             <SolidColorBrush x:Key="CaptionButtonBackground" Color="#111114"/>
@@ -395,6 +436,46 @@
                  own color with an accent line along its top -->
             <SolidColorBrush x:Key="Tab.Hover" Color="#DEDEE2"/>
             <SolidColorBrush x:Key="Tab.Pressed" Color="#D5D5DA"/>
+
+            <!-- tool colors (the dark theme's, deepened for a white background) -->
+            <SolidColorBrush x:Key="Hue.Blue" Color="#2563EB"/>
+            <SolidColorBrush x:Key="Hue.Sky" Color="#0284C7"/>
+            <SolidColorBrush x:Key="Hue.Cyan" Color="#0E7490"/>
+            <SolidColorBrush x:Key="Hue.Teal" Color="#0D9488"/>
+            <SolidColorBrush x:Key="Hue.Green" Color="#15803D"/>
+            <SolidColorBrush x:Key="Hue.Lime" Color="#4D7C0F"/>
+            <SolidColorBrush x:Key="Hue.Amber" Color="#B45309"/>
+            <SolidColorBrush x:Key="Hue.Orange" Color="#C2410C"/>
+            <SolidColorBrush x:Key="Hue.Red" Color="#DC2626"/>
+            <SolidColorBrush x:Key="Hue.Pink" Color="#DB2777"/>
+            <SolidColorBrush x:Key="Hue.Purple" Color="#9333EA"/>
+            <SolidColorBrush x:Key="Hue.Indigo" Color="#4F46E5"/>
+            <!-- the launcher badges: a lighter alpha than the dark theme's, which over white gives the pale tint the
+                 rest of the light theme keeps to -->
+            <SolidColorBrush x:Key="Hue.Blue.Soft" Color="#142563EB"/>
+            <SolidColorBrush x:Key="Hue.Blue.Edge" Color="#592563EB"/>
+            <SolidColorBrush x:Key="Hue.Sky.Soft" Color="#140284C7"/>
+            <SolidColorBrush x:Key="Hue.Sky.Edge" Color="#590284C7"/>
+            <SolidColorBrush x:Key="Hue.Cyan.Soft" Color="#140E7490"/>
+            <SolidColorBrush x:Key="Hue.Cyan.Edge" Color="#590E7490"/>
+            <SolidColorBrush x:Key="Hue.Teal.Soft" Color="#140D9488"/>
+            <SolidColorBrush x:Key="Hue.Teal.Edge" Color="#590D9488"/>
+            <SolidColorBrush x:Key="Hue.Green.Soft" Color="#1415803D"/>
+            <SolidColorBrush x:Key="Hue.Green.Edge" Color="#5915803D"/>
+            <SolidColorBrush x:Key="Hue.Lime.Soft" Color="#144D7C0F"/>
+            <SolidColorBrush x:Key="Hue.Lime.Edge" Color="#594D7C0F"/>
+            <SolidColorBrush x:Key="Hue.Amber.Soft" Color="#14B45309"/>
+            <SolidColorBrush x:Key="Hue.Amber.Edge" Color="#59B45309"/>
+            <SolidColorBrush x:Key="Hue.Orange.Soft" Color="#14C2410C"/>
+            <SolidColorBrush x:Key="Hue.Orange.Edge" Color="#59C2410C"/>
+            <SolidColorBrush x:Key="Hue.Red.Soft" Color="#14DC2626"/>
+            <SolidColorBrush x:Key="Hue.Red.Edge" Color="#59DC2626"/>
+            <SolidColorBrush x:Key="Hue.Pink.Soft" Color="#14DB2777"/>
+            <SolidColorBrush x:Key="Hue.Pink.Edge" Color="#59DB2777"/>
+            <SolidColorBrush x:Key="Hue.Purple.Soft" Color="#149333EA"/>
+            <SolidColorBrush x:Key="Hue.Purple.Edge" Color="#599333EA"/>
+            <SolidColorBrush x:Key="Hue.Indigo.Soft" Color="#144F46E5"/>
+            <SolidColorBrush x:Key="Hue.Indigo.Edge" Color="#594F46E5"/>
             <!-- the caption buttons (Windows / Linux) and About and the theme switch beside them, as in the dark theme -->
             <SolidColorBrush x:Key="CaptionButtonBackground" Color="#DEDEE2"/>
             <SolidColorBrush x:Key="CaptionButtonBorderBrush" Color="#D5D5DA"/>
