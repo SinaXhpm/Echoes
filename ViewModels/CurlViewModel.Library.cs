@@ -98,6 +98,23 @@ public partial class CurlViewModel
         foreach (var s in SavedRequests) s.IsCurrent = s.Id == _currentSavedId;
     }
 
+    /// <summary>The Saved / History sidebar: a pane of its own next to the request, not a tab you leave the request for.</summary>
+    [ObservableProperty] private bool _isLibraryOpen;
+
+    /// <summary>Where the request and response panes meet, as a percentage of the width the two share.</summary>
+    [ObservableProperty] private int _splitPercent = 50;
+
+    [RelayCommand]
+    private void ToggleLibrary() => IsLibraryOpen = !IsLibraryOpen;
+
+    // An item was opened from the list: show the request it filled in. Too narrow to split, the sidebar covers the page,
+    // so it steps aside as well.
+    private void LeaveLibrary()
+    {
+        SectionIndex = 0;
+        if (!IsSplit) IsLibraryOpen = false;
+    }
+
     /// <summary>0 Saved · 1 History.</summary>
     [ObservableProperty] private int _libraryIndex;
     public bool LibraryShowSaved => LibraryIndex == 0;
@@ -210,7 +227,7 @@ public partial class CurlViewModel
         CurrentSavedId = item.Id;
         ClearResponse();
         DismissNote();
-        SectionIndex = 0;
+        LeaveLibrary();
     }
 
     [RelayCommand]
@@ -269,7 +286,7 @@ public partial class CurlViewModel
             ShowNote("From an earlier session: only the method and URL are kept — headers and body aren't stored. Save a request to keep them.", isError: false);
         }
         CurrentSavedId = null;
-        SectionIndex = 0;
+        LeaveLibrary();
     }
 
     [RelayCommand]

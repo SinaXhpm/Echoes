@@ -6,12 +6,18 @@
              x:Class="Echoes.Views.CurlView"
              x:DataType="vm:CurlViewModel">
 
+    <!-- Ctrl+L (focus the URL), Alt+1…7 / Alt+Shift+1…6 (jump to a tab) and Esc (stop) are in the code-behind's
+         OnViewKeyDown: they move focus or depend on what is on screen. Ctrl+1…9 belongs to the app's own tab bar. -->
     <UserControl.KeyBindings>
         <KeyBinding Gesture="Ctrl+Enter" Command="{Binding ToggleCurlCommand}"/>
         <KeyBinding Gesture="Ctrl+S" Command="{Binding SaveRequestCommand}"/>
+        <KeyBinding Gesture="Ctrl+I" Command="{Binding OpenImportCommand}"/>
+        <KeyBinding Gesture="Ctrl+B" Command="{Binding ToggleLibraryCommand}"/>
         <!-- macOS: Cmd (Meta) is the shortcut key there -->
         <KeyBinding Gesture="Meta+Enter" Command="{Binding ToggleCurlCommand}"/>
         <KeyBinding Gesture="Meta+S" Command="{Binding SaveRequestCommand}"/>
+        <KeyBinding Gesture="Meta+I" Command="{Binding OpenImportCommand}"/>
+        <KeyBinding Gesture="Meta+B" Command="{Binding ToggleLibraryCommand}"/>
     </UserControl.KeyBindings>
 
     <UserControl.Resources>
@@ -35,6 +41,8 @@
         <StreamGeometry x:Key="CurlGlyphTrash">M3 4.5 H13 M6.5 4.5 V3 H9.5 V4.5 M4.5 4.5 L5.1 13.5 H10.9 L11.5 4.5</StreamGeometry>
         <StreamGeometry x:Key="CurlGlyphRerun">M13.5 8 A5.5 5.5 0 1 1 8 2.5 C9.5 2.5 10.9 3.1 12 4.1 L13.5 5.5 M13.5 2.5 V5.5 H10.5</StreamGeometry>
         <StreamGeometry x:Key="CurlGlyphCheck">M3.5 8.5 L6.5 11.5 L12.5 4.5</StreamGeometry>
+        <StreamGeometry x:Key="CurlGlyphBookmark">M4.5 2.5 H11.5 V13.5 L8 10.5 L4.5 13.5 Z</StreamGeometry>
+        <StreamGeometry x:Key="CurlGlyphTerminal">M3 4 L7.5 8 L3 12 M9 12.5 H13.5</StreamGeometry>
         <!-- the clipboard outline the other inputs' paste button uses (24x24, drawn at 14x14) -->
         <StreamGeometry x:Key="CurlPasteIcon">M9 2.5h6v3.5H9z M8 4.25H6.5A1.5 1.5 0 0 0 5 5.75v14.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V5.75a1.5 1.5 0 0 0-1.5-1.5H16 M9 11.5h6 M9 15.5h4</StreamGeometry>
     </UserControl.Resources>
@@ -450,103 +458,135 @@
         <Style Selector="TextBlock.libStatus.client"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></Style>
         <Style Selector="TextBlock.libStatus.bad"><Setter Property="Foreground" Value="{DynamicResource Danger}"/></Style>
 
-        <!-- ===== Responsive. CurlRoot (break 620): wide = [method][URL][Send][⋯] on one line, status at the right of the
-             section strip; narrow (phone / slim window) = URL on its own line, method · Send · ⋯ under it, the status on
-             its own line above the sections. Later styles win: keep the order. ===== -->
-        <Style Selector="AutoCompleteBox#UrlBox">
-            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+        <!-- ===== panes ===== -->
+        <!-- each pane's caption row: "Request" / "Response" (or, too narrow to split, the switch between them) -->
+        <Style Selector="Grid.paneHead">
+            <Setter Property="MinHeight" Value="{DynamicResource Control.Height}"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+        </Style>
+        <Style Selector="TextBlock.paneTitle">
+            <Setter Property="FontSize" Value="{StaticResource Font.Caption}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="LetterSpacing" Value="0.6"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="2,0,0,0"/>
+        </Style>
+        <!-- the handle between the two panes: a hairline that lights up under the pointer, with a wider grab area -->
+        <Style Selector="GridSplitter.paneSplit">
+            <Setter Property="Width" Value="11"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Cursor" Value="SizeWestEast"/>
+            <Setter Property="Template">
+                <ControlTemplate>
+                    <Panel Background="Transparent">
+                        <Border x:Name="PART_Line" Width="1" Background="{DynamicResource Border.Subtle}"
+                                HorizontalAlignment="Center" VerticalAlignment="Stretch"/>
+                    </Panel>
+                </ControlTemplate>
+            </Setter>
+        </Style>
+        <Style Selector="GridSplitter.paneSplit:pointerover /template/ Border#PART_Line">
+            <Setter Property="Width" Value="3"/>
+            <Setter Property="Background" Value="{DynamicResource Accent.Border}"/>
+            <Setter Property="CornerRadius" Value="2"/>
+        </Style>
+        <!-- the sidebar's own heading row -->
+        <Style Selector="TextBlock.sideTitle">
+            <Setter Property="FontSize" Value="{StaticResource Font.Body}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- ===== Responsive. Two scopes, because a pane is a little page of its own: CurlRoot (break 620) lays out the
+             request line, and each pane (520) lays out its own rows — so a key and its value stack on a phone AND in a
+             half-width pane on a wide window. Responsive sets narrow/wide as a pair, and a rule that moves something names
+             the scope it belongs to (#CurlRoot / #RequestPane / #ResponsePane) in BOTH forms: one of the two always
+             matches, so neither depends on which style is written last.
+             Wide = [saved][method][URL][Send][curl][⋯] on one line; narrow = URL on its own line, the rest under it. ===== -->
+        <Style Selector="Grid#CurlRoot.wide AutoCompleteBox#UrlBox">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="2"/><Setter Property="Grid.ColumnSpan" Value="1"/>
         </Style>
         <Style Selector="Grid#CurlRoot.narrow AutoCompleteBox#UrlBox">
-            <Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="4"/>
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="6"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow ComboBox#MethodBox">
+        <Style Selector="Grid#CurlRoot.narrow ToggleButton#LibraryButton,
+                         Grid#CurlRoot.narrow ComboBox#MethodBox,
+                         Grid#CurlRoot.narrow Button#ImportButton,
+                         Grid#CurlRoot.narrow Button#MoreButton">
             <Setter Property="Grid.Row" Value="1"/>
             <Setter Property="Margin" Value="0,8,0,0"/>
         </Style>
         <Style Selector="Grid#CurlRoot.narrow Button#SendButton">
-            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="2"/>
+            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="2"/><Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Margin" Value="0,8,0,0"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow Button#MoreButton">
-            <Setter Property="Grid.Row" Value="1"/>
-            <Setter Property="Margin" Value="0,8,0,0"/>
-        </Style>
-        <Style Selector="StackPanel#Summary">
-            <Setter Property="Grid.Row" Value="2"/>
-            <Setter Property="HorizontalAlignment" Value="Right"/>
-            <Setter Property="VerticalAlignment" Value="Top"/>
-            <Setter Property="Height" Value="28"/>
-        </Style>
-        <Style Selector="Grid#CurlRoot.narrow StackPanel#Summary">
-            <Setter Property="Grid.Row" Value="1"/>
-            <Setter Property="HorizontalAlignment" Value="Left"/>
-            <Setter Property="Margin" Value="2,10,0,0"/>
-            <Setter Property="Height" Value="24"/>
-        </Style>
-        <Style Selector="Grid#CurlRoot.narrow TabItem">
-            <Setter Property="Margin" Value="0,0,16,0"/>
-        </Style>
-        <!-- the segmented control stays one track (the rule above would space its parts apart) -->
-        <Style Selector="Grid#CurlRoot.narrow TabControl.seg > TabItem">
+        <Style Selector="Grid#CurlRoot.wide Button#SendButton">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="3"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
             <Setter Property="Margin" Value="0"/>
         </Style>
-        <!-- response toolbar: search shares the line when wide, gets its own under the switch when narrow -->
-        <Style Selector="Grid#CurlRoot.narrow Border#SearchBox">
+        <Style Selector="Grid.narrow TabItem">
+            <Setter Property="Margin" Value="0,0,16,0"/>
+        </Style>
+        <!-- response toolbar: search shares the line when the pane is wide, gets its own under the switch when it isn't -->
+        <Style Selector="Grid#ResponsePane.wide Border#SearchBox">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="2"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Width" Value="230"/>
+        </Style>
+        <Style Selector="Grid#ResponsePane.narrow Border#SearchBox">
             <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="4"/>
             <Setter Property="Margin" Value="0,8,0,0"/>
             <Setter Property="Width" Value="NaN"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow TextBlock#BodyKind">
+        <Style Selector="Grid#ResponsePane.narrow TextBlock#BodyKind">
             <Setter Property="IsVisible" Value="False"/>
         </Style>
-        <!-- headers table: name | value side by side when wide, stacked on phones -->
-        <Style Selector="Grid#CurlRoot.narrow Border.hRow > Grid > TextBlock.hName">
+        <!-- headers table: name | value side by side when wide, stacked when narrow -->
+        <Style Selector="Grid#ResponsePane.narrow Border.hRow > Grid > TextBlock.hName">
             <Setter Property="Grid.ColumnSpan" Value="2"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow Border.hRow > Grid > SelectableTextBlock.hValue">
-            <Setter Property="Grid.Column" Value="0"/>
-            <Setter Property="Grid.Row" Value="1"/>
-            <Setter Property="Grid.ColumnSpan" Value="2"/>
+        <Style Selector="Grid#ResponsePane.wide Border.hRow > Grid > SelectableTextBlock.hValue">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+        </Style>
+        <Style Selector="Grid#ResponsePane.narrow Border.hRow > Grid > SelectableTextBlock.hValue">
+            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="2"/>
         </Style>
         <!-- request key / value rows (params, headers, form, multipart, cookies): side by side when wide, the name over its
-             value on phones so both stay readable -->
+             value when narrow so both stay readable -->
         <Style Selector="Grid.kv">
             <Setter Property="Margin" Value="0,0,0,6"/>
         </Style>
         <Style Selector="Grid.kv > :is(Control).kvName">
             <Setter Property="Grid.Column" Value="1"/>
         </Style>
-        <Style Selector="Grid.kv > :is(Control).kvValue">
-            <Setter Property="Grid.Column" Value="2"/>
+        <Style Selector="Grid#RequestPane.wide Grid.kv > :is(Control).kvName">
+            <Setter Property="Grid.ColumnSpan" Value="1"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow Grid.kv">
+        <Style Selector="Grid#RequestPane.wide Grid.kv > :is(Control).kvValue">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="2"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow Grid.kv">
             <Setter Property="Margin" Value="0,0,0,12"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow Grid.kv > :is(Control).kvName">
+        <Style Selector="Grid#RequestPane.narrow Grid.kv > :is(Control).kvName">
             <Setter Property="Grid.ColumnSpan" Value="2"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow Grid.kv > :is(Control).kvValue">
+        <Style Selector="Grid#RequestPane.narrow Grid.kv > :is(Control).kvValue">
             <Setter Property="Grid.Row" Value="1"/>
             <Setter Property="Grid.Column" Value="1"/>
             <Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="Margin" Value="0,4,0,0"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow :is(Control).kvValueHead">
+        <Style Selector="Grid#RequestPane.narrow :is(Control).kvValueHead">
             <Setter Property="IsVisible" Value="False"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow TextBlock.codeHint">
+        <Style Selector="Grid#RequestPane.narrow TextBlock.codeHint">
             <Setter Property="IsVisible" Value="False"/>
-        </Style>
-        <Style Selector="Button#SendButton">
-            <Setter Property="Grid.Column" Value="2"/>
-        </Style>
-        <Style Selector="Border#SearchBox">
-            <Setter Property="Grid.Column" Value="2"/>
-            <Setter Property="Width" Value="230"/>
-        </Style>
-        <Style Selector="Grid.authBasic > StackPanel:nth-child(2)">
-            <Setter Property="Grid.Column" Value="1"/>
         </Style>
         <Style Selector="TextBlock.hint.err">
             <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
@@ -578,57 +618,81 @@
         <Style Selector="ToggleButton.quiet:checked Path.glyph">
             <Setter Property="Stroke" Value="{DynamicResource Accent.Text}"/>
         </Style>
-        <!-- options: interface | override side by side, stacked on phones -->
-        <Style Selector="Grid#CurlRoot.narrow StackPanel#OverrideField">
+        <!-- Options and Auth: two fields to a row while the pane is wide, one under the other when it isn't (a phone, or
+             the request sharing the page with the response). Pairs again, so no rule here depends on the next one. -->
+        <Style Selector="Grid#RequestPane.wide StackPanel#InterfaceField">
+            <Setter Property="Grid.ColumnSpan" Value="1"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow StackPanel#InterfaceField">
+            <Setter Property="Grid.ColumnSpan" Value="2"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.wide StackPanel#OverrideField">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow StackPanel#OverrideField">
             <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="Margin" Value="0,10,0,0"/>
         </Style>
-        <Style Selector="StackPanel#OverrideField">
-            <Setter Property="Grid.Column" Value="1"/>
-        </Style>
-        <Style Selector="Grid#CurlRoot.narrow StackPanel#InterfaceField">
-            <Setter Property="Grid.ColumnSpan" Value="2"/>
-        </Style>
-        <!-- no interface picker (Android): the override takes its place (after the two above, so it wins) -->
+        <!-- no interface picker (Android): the override takes its place (after the pair above, so it wins) -->
         <Style Selector="Grid.noNic > StackPanel#OverrideField">
             <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="0"/>
             <Setter Property="Margin" Value="0"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow StackPanel#ProxyAddrField">
+        <Style Selector="Grid#RequestPane.wide StackPanel#ProxyAddrField">
+            <Setter Property="Grid.ColumnSpan" Value="1"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow StackPanel#ProxyAddrField">
             <Setter Property="Grid.ColumnSpan" Value="3"/>
         </Style>
-        <Style Selector="StackPanel#ProxyUserField"><Setter Property="Grid.Column" Value="1"/></Style>
-        <Style Selector="StackPanel#ProxyPassField"><Setter Property="Grid.Column" Value="2"/></Style>
-        <Style Selector="Grid#CurlRoot.narrow StackPanel#ProxyUserField">
-            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/>
+        <Style Selector="Grid#RequestPane.wide StackPanel#ProxyUserField">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow StackPanel#ProxyUserField">
+            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="1"/>
             <Setter Property="Margin" Value="0,10,0,0"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow StackPanel#ProxyPassField">
+        <Style Selector="Grid#RequestPane.wide StackPanel#ProxyPassField">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="2"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow StackPanel#ProxyPassField">
             <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="Margin" Value="0,10,0,0"/>
         </Style>
-        <Style Selector="Grid#CurlRoot.narrow Grid.authBasic > StackPanel:nth-child(2)">
-            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/>
+        <Style Selector="Grid#RequestPane.wide Grid.authBasic > StackPanel:nth-child(1)">
+            <Setter Property="Grid.ColumnSpan" Value="1"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow Grid.authBasic > StackPanel:nth-child(1)">
+            <Setter Property="Grid.ColumnSpan" Value="2"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.wide Grid.authBasic > StackPanel:nth-child(2)">
+            <Setter Property="Grid.Row" Value="0"/><Setter Property="Grid.Column" Value="1"/><Setter Property="Grid.ColumnSpan" Value="1"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style Selector="Grid#RequestPane.narrow Grid.authBasic > StackPanel:nth-child(2)">
+            <Setter Property="Grid.Row" Value="1"/><Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="2"/>
             <Setter Property="Margin" Value="0,10,0,0"/>
-        </Style>
-        <Style Selector="Grid#CurlRoot.narrow Grid.authBasic > StackPanel:nth-child(1)">
-            <Setter Property="Grid.ColumnSpan" Value="2"/>
-        </Style>
-        <Style Selector="Grid#CurlRoot.narrow Grid.authBasic > StackPanel:nth-child(2)">
-            <Setter Property="Grid.ColumnSpan" Value="2"/>
         </Style>
     </UserControl.Styles>
 
-    <Grid x:Name="CurlRoot" RowDefinitions="Auto, Auto, *" helpers:Responsive.BreakWidth="620">
+    <Grid x:Name="CurlRoot" RowDefinitions="Auto, *" helpers:Responsive.BreakWidth="620">
 
         <!-- ================= REQUEST LINE ================= -->
         <Border Grid.Row="0" Classes="card" Padding="12">
             <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="Auto, *, Auto, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="8">
-                    <ComboBox x:Name="MethodBox" Classes="field" ItemsSource="{Binding HttpMethods}" SelectedItem="{Binding HttpMethod}"
+                <!-- [saved] [method] [URL] [Send] [curl] [⋯] — the whole request in one line (the styles move it onto two
+                     when the window is too narrow for that) -->
+                <Grid ColumnDefinitions="Auto, Auto, *, Auto, Auto, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="8">
+                    <ToggleButton x:Name="LibraryButton" Classes="quiet" IsChecked="{Binding IsLibraryOpen}"
+                                  ToolTip.Tip="Saved requests and history (Ctrl+B)" AutomationProperties.Name="Saved requests and history">
+                        <Path Classes="glyph" Data="{StaticResource CurlGlyphBookmark}"/>
+                    </ToggleButton>
+                    <ComboBox x:Name="MethodBox" Grid.Column="1" Classes="field" ItemsSource="{Binding HttpMethods}" SelectedItem="{Binding HttpMethod}"
                               MinWidth="104" FontFamily="{StaticResource MonoFont}" FontWeight="SemiBold"
                               AutomationProperties.Name="Method"/>
-                    <AutoCompleteBox x:Name="UrlBox" Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding Url}"
+                    <AutoCompleteBox x:Name="UrlBox" Classes="field" Text="{Binding Url}"
                                      ItemsSource="{Binding UrlHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                      PlaceholderText="URL or curl command"
                                      ToolTip.Tip="Enter a URL, or paste a curl command (bash, cmd or PowerShell) to import it whole"
@@ -650,12 +714,16 @@
                             <TextBlock Text="Stop" IsVisible="{Binding IsWorking}"/>
                         </Panel>
                     </Button>
-                    <Button x:Name="MoreButton" Grid.Column="3" Classes="icon" ToolTip.Tip="Import, save, copy as curl"
+                    <Button x:Name="ImportButton" Grid.Column="4" Classes="icon" Command="{Binding OpenImportCommand}"
+                            ToolTip.Tip="Paste a curl command and fill in the whole request (Ctrl+I)"
+                            AutomationProperties.Name="Import a curl command">
+                        <Path Classes="glyph" Data="{StaticResource CurlGlyphTerminal}"/>
+                    </Button>
+                    <Button x:Name="MoreButton" Grid.Column="5" Classes="icon" ToolTip.Tip="Save, copy as curl, new request"
                             AutomationProperties.Name="More actions">
                         <Path Classes="glyph dots" Data="{StaticResource CurlGlyphMore}"/>
                         <Button.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuItem Header="Import curl command…" Command="{Binding OpenImportCommand}"/>
                                 <MenuItem Header="Copy as curl" Command="{Binding CopyAsCurlCommand}"/>
                                 <Separator/>
                                 <MenuItem Header="{Binding SaveMenuText}" Command="{Binding SaveRequestCommand}" InputGesture="Ctrl+S"/>
@@ -678,7 +746,7 @@
                         </ItemsControl.ItemsPanel>
                         <ItemsControl.ItemTemplate>
                             <DataTemplate x:DataType="x:String">
-                                <Button Classes="chip" Content="{Binding}" Click="OnChipClick" ToolTip.Tip="Change in Request › Options"/>
+                                <Button Classes="chip" Content="{Binding}" Click="OnChipClick" ToolTip.Tip="Change it in Options"/>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
@@ -734,16 +802,24 @@
             </StackPanel>
         </Border>
 
-        <!-- ================= SECTIONS: Request · Response · Code · Saved ================= -->
-        <TabControl x:Name="Sections" Grid.Row="2" Classes="seg" Margin="0,12,0,0" Padding="0,10,0,0" SelectedIndex="{Binding SectionIndex}">
-            <TabControl.ItemsPanel>
-                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-            </TabControl.ItemsPanel>
+        <!-- ================= THE WORKSPACE: [saved] request | response =================
+             The request and what it answered stay side by side, each pane with its own tabs — no outer tab row to
+             switch between them. CurlView.axaml.cs sizes the columns (the splitter drag is kept in SplitPercent) and,
+             when the window is too narrow for two panes, hides one: SectionIndex then says which, through the switch
+             that takes the pane's title. The Saved sidebar is column 0, so opening a saved request leaves it open. -->
+        <Grid x:Name="Workspace" Grid.Row="1" Margin="0,12,0,0" ColumnDefinitions="Auto, *, Auto, *">
 
             <!-- ======== REQUEST ======== -->
-            <TabItem Header="Request">
-                <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
-                <TabControl SelectedIndex="{Binding RequestTabIndex}" Padding="0,10,0,0">
+            <Grid x:Name="RequestPane" Grid.Column="1" RowDefinitions="Auto, *" MinWidth="240" helpers:Responsive.BreakWidth="520">
+                <Grid Classes="paneHead" ColumnDefinitions="Auto, *">
+                    <TextBlock x:Name="RequestTitle" Classes="paneTitle" Text="REQUEST"/>
+                    <!-- only up when a pane at a time is all that fits -->
+                    <ListBox x:Name="RequestSwitch" Classes="switch" IsVisible="False" SelectedIndex="{Binding SectionIndex}">
+                        <ListBoxItem Content="Request"/>
+                        <ListBoxItem Content="Response"/>
+                    </ListBox>
+                </Grid>
+                <TabControl Grid.Row="1" SelectedIndex="{Binding RequestTabIndex}" Padding="0,10,0,0">
                     <TabControl.ItemsPanel>
                         <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
                     </TabControl.ItemsPanel>
@@ -1076,7 +1152,7 @@
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <TextBlock Classes="hint" Margin="34,2,0,0" Text="Sent as one Cookie header."
-                                           ToolTip.Tip="Cookies a server sets are under Response › Headers › Cookies."/>
+                                           ToolTip.Tip="Cookies a server sets are in the response's Headers tab, under Cookies."/>
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
@@ -1120,7 +1196,7 @@
                                 <Grid ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="12" IsVisible="{Binding UseProxy}">
                                     <StackPanel x:Name="ProxyAddrField">
                                         <TextBlock Classes="fieldLabel" Text="Address"/>
-                                        <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding Proxy}" TextInputOptions.ContentType="Url"
+                                        <AutoCompleteBox Classes="field" Text="{Binding Proxy}" TextInputOptions.ContentType="Url"
                                                          ItemsSource="{Binding ProxyHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                                          PlaceholderText="host:port"
                                                          ToolTip.Tip="host:port or socks5://host:port. Ports 1080 / 1081 / 9050 mean SOCKS5, others HTTP — or write the scheme."
@@ -1144,7 +1220,7 @@
                                     </StackPanel>
                                     <StackPanel x:Name="OverrideField">
                                         <TextBlock Classes="fieldLabel" Text="Override IP"/>
-                                        <TextBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding OverrideIp}" TextInputOptions.ContentType="Url" PlaceholderText="IP or IP:port"
+                                        <TextBox Classes="field" Text="{Binding OverrideIp}" TextInputOptions.ContentType="Url" PlaceholderText="IP or IP:port"
                                                  ToolTip.Tip="Optional. Connect to this address instead of resolving the host (curl --resolve / --connect-to)"/>
                                     </StackPanel>
                                 </Grid>
@@ -1152,305 +1228,337 @@
                         </ScrollViewer>
                         </DataTemplate></ctl:Deferred>
                     </TabItem>
+
+                    <!-- ======== CODE ======== -->
+                    <TabItem Header="Code">
+                        <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
+                        <Grid RowDefinitions="Auto, *" RowSpacing="10">
+                            <Grid ColumnDefinitions="Auto, *, Auto" ColumnSpacing="8">
+                                <ComboBox Classes="field" ItemsSource="{Binding SnippetLanguages}" SelectedItem="{Binding SnippetLanguage}" MinWidth="160"/>
+                                <TextBlock Grid.Column="1" Classes="hint codeHint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                                           Text="Paste curl into the URL box to import it."
+                                           ToolTip.Tip="The request as it would be sent. Paste a curl one back into the URL box to import it."/>
+                                <Button Grid.Column="2" Classes="secondary" Command="{Binding CopySnippetCommand}">
+                                    <StackPanel Orientation="Horizontal" Spacing="6">
+                                        <Path Classes="glyph" Data="{StaticResource CurlGlyphCopy}"/>
+                                        <TextBlock Text="Copy" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </Button>
+                            </Grid>
+                            <Border Grid.Row="1" Classes="card output" ClipToBounds="True">
+                                <!-- capped for display like the other output boxes (a multi-MB body is in every language's snippet);
+                                     Copy takes the full SnippetCode -->
+                                <TextBox Classes="out" Text="{Binding SnippetCode, Mode=OneWay, Converter={x:Static helpers:DisplayCapConverter.Instance}}"
+                                         IsReadOnly="True" AcceptsReturn="True"/>
+                            </Border>
+                        </Grid>
+                        </DataTemplate></ctl:Deferred>
+                    </TabItem>
+
                 </TabControl>
-                </DataTemplate></ctl:Deferred>
-            </TabItem>
+            </Grid>
+
+            <!-- drag to give one pane more room (kept across sessions) -->
+            <GridSplitter x:Name="PaneSplit" Grid.Column="2" Classes="paneSplit"
+                          ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
 
             <!-- ======== RESPONSE ======== -->
-            <TabItem Header="Response">
-                <Grid>
-                    <TabControl SelectedIndex="{Binding ResponseTabIndex}" Padding="0,10,0,0">
-                        <TabControl.ItemsPanel>
-                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                        </TabControl.ItemsPanel>
+            <Grid x:Name="ResponsePane" Grid.Column="3" RowDefinitions="Auto, *" MinWidth="240" helpers:Responsive.BreakWidth="520">
+                <Grid Classes="paneHead" ColumnDefinitions="Auto, *">
+                    <TextBlock x:Name="ResponseTitle" Classes="paneTitle" Text="RESPONSE"/>
+                    <ListBox x:Name="ResponseSwitch" Classes="switch" IsVisible="False" SelectedIndex="{Binding SectionIndex}">
+                        <ListBoxItem Content="Request"/>
+                        <ListBoxItem Content="Response"/>
+                    </ListBox>
+                    <!-- status · time · size (+ a short confirmation), at the right end of the pane's own caption row.
+                         Not hit-testable, so it never steals a click from the tabs under it. -->
+                    <StackPanel x:Name="Summary" Grid.Column="1" Orientation="Horizontal" Spacing="10" Margin="12,0,2,0"
+                                HorizontalAlignment="Right" VerticalAlignment="Center"
+                                IsHitTestVisible="False" IsVisible="{Binding ShowSummary}">
+                        <TextBlock Classes="flash" Text="{Binding FlashText}" IsVisible="{Binding HasFlash}" MaxWidth="260"/>
+                        <Border Classes="badge" IsVisible="{Binding HasResponse}" Classes.success="{Binding StatusSuccess}" Classes.info="{Binding StatusInfo}"
+                                Classes.warning="{Binding StatusWarning}" Classes.danger="{Binding StatusDanger}">
+                            <TextBlock Text="{Binding StatusText}" FontFamily="{StaticResource MonoFont}"/>
+                        </Border>
+                        <TextBlock Classes="statValue" Text="{Binding RequestTimeText}">
+                            <TextBlock.IsVisible>
+                                <MultiBinding Converter="{x:Static BoolConverters.Or}">
+                                    <Binding Path="HasResponse"/>
+                                    <Binding Path="IsWorking"/>
+                                </MultiBinding>
+                            </TextBlock.IsVisible>
+                        </TextBlock>
+                        <TextBlock Classes="statValue" Text="{Binding ResponseSizeText}" IsVisible="{Binding HasBodySize}"/>
+                    </StackPanel>
+                </Grid>
+                <TabControl Grid.Row="1" SelectedIndex="{Binding ResponseTabIndex}" Padding="0,10,0,0">
+                    <TabControl.ItemsPanel>
+                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                    </TabControl.ItemsPanel>
 
-                        <TabItem Header="Body">
-                            <Grid RowDefinitions="Auto, Auto, *" RowSpacing="8">
-                                <!-- toolbar -->
-                                <Grid IsVisible="{Binding ShowBodyToolbar}" ColumnDefinitions="Auto, *, Auto, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="6">
-                                    <ListBox Classes="switch" SelectedIndex="{Binding BodyViewIndex}" IsVisible="{Binding PrettyAvailable}">
-                                        <ListBoxItem Content="Pretty"/>
-                                        <ListBoxItem Content="Raw"/>
-                                    </ListBox>
-                                    <TextBlock x:Name="BodyKind" Grid.Column="1" Classes="hint" Text="{Binding BodyKindText}" VerticalAlignment="Center"
-                                               TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="4,0,0,0"/>
-                                    <Border x:Name="SearchBox" IsVisible="{Binding HasBodyText}">
-                                        <TextBox x:Name="SearchInput" Classes="field" Text="{Binding SearchText}" PlaceholderText="Search"
-                                                 AutomationProperties.Name="Search the body">
-                                            <TextBox.InnerLeftContent>
-                                                <Path Classes="glyph" Data="{StaticResource CurlGlyphSearch}" Margin="8,0,0,0" Stroke="{DynamicResource Text.Muted}"/>
-                                            </TextBox.InnerLeftContent>
-                                            <TextBox.InnerRightContent>
-                                                <StackPanel Orientation="Horizontal" Spacing="0" VerticalAlignment="Center" Margin="0,0,2,0">
-                                                    <TextBlock Classes="hint" Text="{Binding #BodyView.MatchSummary}" VerticalAlignment="Center"
-                                                               TextWrapping="NoWrap" Margin="0,0,4,0"/>
-                                                    <Button Classes="quiet" Width="24" Height="24" Click="OnFindPrev" ToolTip.Tip="Previous (Shift+Enter)"
-                                                            AutomationProperties.Name="Previous match">
-                                                        <Path Classes="glyph" Data="{StaticResource CurlGlyphUp}"/>
-                                                    </Button>
-                                                    <Button Classes="quiet" Width="24" Height="24" Click="OnFindNext" ToolTip.Tip="Next (Enter)"
-                                                            AutomationProperties.Name="Next match">
-                                                        <Path Classes="glyph" Data="{StaticResource CurlGlyphDown}"/>
-                                                    </Button>
-                                                </StackPanel>
-                                            </TextBox.InnerRightContent>
-                                        </TextBox>
-                                    </Border>
-                                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
-                                        <ToggleButton Classes="quiet" IsChecked="{Binding WrapBody}" IsVisible="{Binding HasBodyText}" ToolTip.Tip="Wrap long lines"
-                                                      AutomationProperties.Name="Wrap lines" Width="{DynamicResource Control.Height}" Height="{DynamicResource Control.Height}"
-                                                      Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="{StaticResource Radius.Md}">
-                                            <Path Classes="glyph" Data="{StaticResource CurlGlyphWrap}"/>
-                                        </ToggleButton>
-                                        <Button Classes="quiet" Command="{Binding CopyBodyCommand}" IsEnabled="{Binding CanCopyBody}"
-                                                ToolTip.Tip="Copy the body" AutomationProperties.Name="Copy the body">
-                                            <Path Classes="glyph" Data="{StaticResource CurlGlyphCopy}"/>
-                                        </Button>
-                                        <Button Classes="quiet" Click="OnSaveBody" IsEnabled="{Binding CanSaveBody}" ToolTip.Tip="Save the body to a file"
-                                                AutomationProperties.Name="Save the body">
-                                            <Path Classes="glyph" Data="{StaticResource CurlGlyphSave}"/>
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-
-                                <!-- the one error (and what to do) / a note about the body -->
-                                <StackPanel Grid.Row="1" Spacing="6">
-                                    <Border Classes="note" Classes.danger="{Binding StatusDanger}" Classes.neutral="{Binding StatusNeutral}"
-                                            Classes.warning="{Binding !StatusDanger}" IsVisible="{Binding HasError}">
-                                        <StackPanel Spacing="2" Margin="0,0,6,0">
-                                            <TextBlock Classes="noteTitle" Text="{Binding ErrorTitle}"/>
-                                            <SelectableTextBlock Text="{Binding ErrorDetail}" TextWrapping="Wrap" FontSize="{StaticResource Font.Small}"
-                                                                 Foreground="{DynamicResource Text.Secondary}"/>
-                                            <TextBlock Text="{Binding ErrorHint}" IsVisible="{Binding HasErrorHint}" Foreground="{DynamicResource Text.Primary}"/>
-                                        </StackPanel>
-                                    </Border>
-                                    <TextBlock Classes="hint" Text="{Binding BodyNote}" IsVisible="{Binding HasBodyNote}"/>
-                                    <TextBlock Classes="hint" Text="{Binding ResultNote}" IsVisible="{Binding HasResultNote}" Foreground="{DynamicResource Info}"/>
-                                </StackPanel>
-
-                                <Panel Grid.Row="2">
-                                    <Border Classes="card output" IsVisible="{Binding ShowBodyText}" ClipToBounds="True">
-                                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
-                                            <ctl:CurlCodeView x:Name="BodyView" Document="{Binding BodyDocument}" Wrap="{Binding WrapBody}"
-                                                              SearchText="{Binding SearchText}"/>
-                                        </ScrollViewer>
-                                    </Border>
-                                    <Border Classes="card output" IsVisible="{Binding HasImage}" Padding="12">
-                                        <Image Source="{Binding BodyImage}" Stretch="Uniform" StretchDirection="DownOnly"
-                                               RenderOptions.BitmapInterpolationMode="HighQuality"/>
-                                    </Border>
-                                    <StackPanel IsVisible="{Binding ShowEmptyResponse}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="380">
-                                        <TextBlock Text="No response yet" HorizontalAlignment="Center" FontSize="{StaticResource Font.Title}"
-                                                   FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}"/>
-                                        <TextBlock Classes="hint" TextAlignment="Center"
-                                                   Text="Send a request, or paste a curl command into the URL box."/>
-                                    </StackPanel>
-                                    <TextBlock IsVisible="{Binding ShowWaiting}" Classes="hint" Text="Waiting for the response…"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Panel>
-                            </Grid>
-                        </TabItem>
-
-                        <TabItem>
-                            <TabItem.Header>
-                                <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <TextBlock Text="Headers"/>
-                                    <Border Classes="count" IsVisible="{Binding ResponseHeadersBadge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
-                                        <TextBlock Text="{Binding ResponseHeadersBadge}"/>
-                                    </Border>
-                                </StackPanel>
-                            </TabItem.Header>
-                            <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
-                            <Grid RowDefinitions="Auto, *" RowSpacing="8">
-                                <Grid ColumnDefinitions="*, Auto">
-                                    <ListBox Classes="switch" SelectedIndex="{Binding HeadersViewIndex}">
-                                        <ListBoxItem Content="Response"/>
-                                        <ListBoxItem Content="Sent"/>
-                                        <ListBoxItem Content="{Binding CookiesCountText}"/>
-                                    </ListBox>
-                                    <Button Grid.Column="1" Classes="quiet" Command="{Binding CopyHeadersCommand}" ToolTip.Tip="Copy as text"
-                                            AutomationProperties.Name="Copy the headers">
+                    <TabItem Header="Body">
+                        <Grid RowDefinitions="Auto, Auto, *" RowSpacing="8">
+                            <!-- toolbar -->
+                            <Grid IsVisible="{Binding ShowBodyToolbar}" ColumnDefinitions="Auto, *, Auto, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="6">
+                                <ListBox Classes="switch" SelectedIndex="{Binding BodyViewIndex}" IsVisible="{Binding PrettyAvailable}">
+                                    <ListBoxItem Content="Pretty"/>
+                                    <ListBoxItem Content="Raw"/>
+                                </ListBox>
+                                <TextBlock x:Name="BodyKind" Grid.Column="1" Classes="hint" Text="{Binding BodyKindText}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Margin="4,0,0,0"/>
+                                <Border x:Name="SearchBox" IsVisible="{Binding HasBodyText}">
+                                    <TextBox x:Name="SearchInput" Classes="field" Text="{Binding SearchText}" PlaceholderText="Search"
+                                             AutomationProperties.Name="Search the body">
+                                        <TextBox.InnerLeftContent>
+                                            <Path Classes="glyph" Data="{StaticResource CurlGlyphSearch}" Margin="8,0,0,0" Stroke="{DynamicResource Text.Muted}"/>
+                                        </TextBox.InnerLeftContent>
+                                        <TextBox.InnerRightContent>
+                                            <StackPanel Orientation="Horizontal" Spacing="0" VerticalAlignment="Center" Margin="0,0,2,0">
+                                                <TextBlock Classes="hint" Text="{Binding #BodyView.MatchSummary}" VerticalAlignment="Center"
+                                                           TextWrapping="NoWrap" Margin="0,0,4,0"/>
+                                                <Button Classes="quiet" Width="24" Height="24" Click="OnFindPrev" ToolTip.Tip="Previous (Shift+Enter)"
+                                                        AutomationProperties.Name="Previous match">
+                                                    <Path Classes="glyph" Data="{StaticResource CurlGlyphUp}"/>
+                                                </Button>
+                                                <Button Classes="quiet" Width="24" Height="24" Click="OnFindNext" ToolTip.Tip="Next (Enter)"
+                                                        AutomationProperties.Name="Next match">
+                                                    <Path Classes="glyph" Data="{StaticResource CurlGlyphDown}"/>
+                                                </Button>
+                                            </StackPanel>
+                                        </TextBox.InnerRightContent>
+                                    </TextBox>
+                                </Border>
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="2">
+                                    <ToggleButton Classes="quiet" IsChecked="{Binding WrapBody}" IsVisible="{Binding HasBodyText}" ToolTip.Tip="Wrap long lines"
+                                                  AutomationProperties.Name="Wrap lines" Width="{DynamicResource Control.Height}" Height="{DynamicResource Control.Height}"
+                                                  Padding="0" Background="Transparent" BorderThickness="0" CornerRadius="{StaticResource Radius.Md}">
+                                        <Path Classes="glyph" Data="{StaticResource CurlGlyphWrap}"/>
+                                    </ToggleButton>
+                                    <Button Classes="quiet" Command="{Binding CopyBodyCommand}" IsEnabled="{Binding CanCopyBody}"
+                                            ToolTip.Tip="Copy the body" AutomationProperties.Name="Copy the body">
                                         <Path Classes="glyph" Data="{StaticResource CurlGlyphCopy}"/>
                                     </Button>
-                                </Grid>
-                                <Border Grid.Row="1" Classes="card output" ClipToBounds="True">
-                                    <Panel>
-                                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HeadersShowResponse}">
-                                            <ItemsControl ItemsSource="{Binding ResponseHeaders}">
-                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:CurlHeaderRow">
-                                                        <Border Classes="hRow">
-                                                            <Grid ColumnDefinitions="0.36*, 0.64*" RowDefinitions="Auto, Auto" ColumnSpacing="12">
-                                                                <TextBlock Classes="hName" Text="{Binding Name}"/>
-                                                                <SelectableTextBlock Classes="hValue" Text="{Binding Value}"/>
-                                                            </Grid>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HeadersShowRequest}">
-                                            <ItemsControl ItemsSource="{Binding RequestHeadersSent}">
-                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="vm:CurlHeaderRow">
-                                                        <Border Classes="hRow">
-                                                            <Grid ColumnDefinitions="0.36*, 0.64*" RowDefinitions="Auto, Auto" ColumnSpacing="12">
-                                                                <TextBlock Classes="hName" Text="{Binding Name}"/>
-                                                                <SelectableTextBlock Classes="hValue" Text="{Binding Value}"/>
-                                                            </Grid>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                        <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HeadersShowCookies}">
-                                            <ItemsControl ItemsSource="{Binding ResponseCookies}">
-                                                <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="helpers:CurlCookie">
-                                                        <Border Classes="hRow">
-                                                            <StackPanel Spacing="2">
-                                                                <StackPanel Orientation="Horizontal" Spacing="6">
-                                                                    <TextBlock Classes="hName" Text="{Binding Name}"/>
-                                                                    <TextBlock Classes="hint" Text="="/>
-                                                                    <SelectableTextBlock Classes="hValue" Text="{Binding Value}"/>
-                                                                </StackPanel>
-                                                                <TextBlock Classes="hint" Text="{Binding Attributes}"
-                                                                           IsVisible="{Binding Attributes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
-                                                            </StackPanel>
-                                                        </Border>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </ScrollViewer>
-                                        <TextBlock Classes="hint" Text="The response set no cookies."
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock.IsVisible>
-                                                <MultiBinding Converter="{x:Static BoolConverters.And}">
-                                                    <Binding Path="HeadersShowCookies"/>
-                                                    <Binding Path="NoCookies"/>
-                                                </MultiBinding>
-                                            </TextBlock.IsVisible>
-                                        </TextBlock>
-                                    </Panel>
-                                </Border>
+                                    <Button Classes="quiet" Click="OnSaveBody" IsEnabled="{Binding CanSaveBody}" ToolTip.Tip="Save the body to a file"
+                                            AutomationProperties.Name="Save the body">
+                                        <Path Classes="glyph" Data="{StaticResource CurlGlyphSave}"/>
+                                    </Button>
+                                </StackPanel>
                             </Grid>
-                            </DataTemplate></ctl:Deferred>
-                        </TabItem>
 
-                        <TabItem Header="Timing">
-                            <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
-                            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                                <StackPanel Spacing="12">
-                                    <TextBlock Classes="hint" Text="Send a request to see where the time went." IsVisible="{Binding !HasTiming}"/>
-                                    <ItemsControl ItemsSource="{Binding TimingRows}" IsVisible="{Binding HasTiming}">
+                            <!-- the one error (and what to do) / a note about the body -->
+                            <StackPanel Grid.Row="1" Spacing="6">
+                                <Border Classes="note" Classes.danger="{Binding StatusDanger}" Classes.neutral="{Binding StatusNeutral}"
+                                        Classes.warning="{Binding !StatusDanger}" IsVisible="{Binding HasError}">
+                                    <StackPanel Spacing="2" Margin="0,0,6,0">
+                                        <TextBlock Classes="noteTitle" Text="{Binding ErrorTitle}"/>
+                                        <SelectableTextBlock Text="{Binding ErrorDetail}" TextWrapping="Wrap" FontSize="{StaticResource Font.Small}"
+                                                             Foreground="{DynamicResource Text.Secondary}"/>
+                                        <TextBlock Text="{Binding ErrorHint}" IsVisible="{Binding HasErrorHint}" Foreground="{DynamicResource Text.Primary}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Classes="hint" Text="{Binding BodyNote}" IsVisible="{Binding HasBodyNote}"/>
+                                <TextBlock Classes="hint" Text="{Binding ResultNote}" IsVisible="{Binding HasResultNote}" Foreground="{DynamicResource Info}"/>
+                            </StackPanel>
+
+                            <Panel Grid.Row="2">
+                                <Border Classes="card output" IsVisible="{Binding ShowBodyText}" ClipToBounds="True">
+                                    <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+                                        <ctl:CurlCodeView x:Name="BodyView" Document="{Binding BodyDocument}" Wrap="{Binding WrapBody}"
+                                                          SearchText="{Binding SearchText}"/>
+                                    </ScrollViewer>
+                                </Border>
+                                <Border Classes="card output" IsVisible="{Binding HasImage}" Padding="12">
+                                    <Image Source="{Binding BodyImage}" Stretch="Uniform" StretchDirection="DownOnly"
+                                           RenderOptions.BitmapInterpolationMode="HighQuality"/>
+                                </Border>
+                                <StackPanel IsVisible="{Binding ShowEmptyResponse}" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="380">
+                                    <TextBlock Text="No response yet" HorizontalAlignment="Center" FontSize="{StaticResource Font.Title}"
+                                               FontWeight="SemiBold" Foreground="{DynamicResource Text.Primary}"/>
+                                    <TextBlock Classes="hint" TextAlignment="Center"
+                                               Text="Send a request, or paste a curl command into the URL box."/>
+                                </StackPanel>
+                                <TextBlock IsVisible="{Binding ShowWaiting}" Classes="hint" Text="Waiting for the response…"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Panel>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem>
+                        <TabItem.Header>
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <TextBlock Text="Headers"/>
+                                <Border Classes="count" IsVisible="{Binding ResponseHeadersBadge, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                                    <TextBlock Text="{Binding ResponseHeadersBadge}"/>
+                                </Border>
+                            </StackPanel>
+                        </TabItem.Header>
+                        <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
+                        <Grid RowDefinitions="Auto, *" RowSpacing="8">
+                            <Grid ColumnDefinitions="*, Auto">
+                                <ListBox Classes="switch" SelectedIndex="{Binding HeadersViewIndex}">
+                                    <ListBoxItem Content="Response"/>
+                                    <ListBoxItem Content="Sent"/>
+                                    <ListBoxItem Content="{Binding CookiesCountText}"/>
+                                </ListBox>
+                                <Button Grid.Column="1" Classes="quiet" Command="{Binding CopyHeadersCommand}" ToolTip.Tip="Copy as text"
+                                        AutomationProperties.Name="Copy the headers">
+                                    <Path Classes="glyph" Data="{StaticResource CurlGlyphCopy}"/>
+                                </Button>
+                            </Grid>
+                            <Border Grid.Row="1" Classes="card output" ClipToBounds="True">
+                                <Panel>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HeadersShowResponse}">
+                                        <ItemsControl ItemsSource="{Binding ResponseHeaders}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:CurlHeaderRow">
+                                                    <Border Classes="hRow">
+                                                        <Grid ColumnDefinitions="0.36*, 0.64*" RowDefinitions="Auto, Auto" ColumnSpacing="12">
+                                                            <TextBlock Classes="hName" Text="{Binding Name}"/>
+                                                            <SelectableTextBlock Classes="hValue" Text="{Binding Value}"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HeadersShowRequest}">
+                                        <ItemsControl ItemsSource="{Binding RequestHeadersSent}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:CurlHeaderRow">
+                                                    <Border Classes="hRow">
+                                                        <Grid ColumnDefinitions="0.36*, 0.64*" RowDefinitions="Auto, Auto" ColumnSpacing="12">
+                                                            <TextBlock Classes="hName" Text="{Binding Name}"/>
+                                                            <SelectableTextBlock Classes="hValue" Text="{Binding Value}"/>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" IsVisible="{Binding HeadersShowCookies}">
+                                        <ItemsControl ItemsSource="{Binding ResponseCookies}">
+                                            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="helpers:CurlCookie">
+                                                    <Border Classes="hRow">
+                                                        <StackPanel Spacing="2">
+                                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                                <TextBlock Classes="hName" Text="{Binding Name}"/>
+                                                                <TextBlock Classes="hint" Text="="/>
+                                                                <SelectableTextBlock Classes="hValue" Text="{Binding Value}"/>
+                                                            </StackPanel>
+                                                            <TextBlock Classes="hint" Text="{Binding Attributes}"
+                                                                       IsVisible="{Binding Attributes, Converter={x:Static StringConverters.IsNotNullOrEmpty}}"/>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                    <TextBlock Classes="hint" Text="The response set no cookies."
+                                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <TextBlock.IsVisible>
+                                            <MultiBinding Converter="{x:Static BoolConverters.And}">
+                                                <Binding Path="HeadersShowCookies"/>
+                                                <Binding Path="NoCookies"/>
+                                            </MultiBinding>
+                                        </TextBlock.IsVisible>
+                                    </TextBlock>
+                                </Panel>
+                            </Border>
+                        </Grid>
+                        </DataTemplate></ctl:Deferred>
+                    </TabItem>
+
+                    <TabItem Header="Timing">
+                        <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
+                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Spacing="12">
+                                <TextBlock Classes="hint" Text="Send a request to see where the time went." IsVisible="{Binding !HasTiming}"/>
+                                <ItemsControl ItemsSource="{Binding TimingRows}" IsVisible="{Binding HasTiming}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:CurlTimingRow">
+                                            <Grid ColumnDefinitions="116, *, 76" ColumnSpacing="12" Height="26">
+                                                <TextBlock Classes="inlineLabel" Text="{Binding Label}" Foreground="{DynamicResource Text.Secondary}"/>
+                                                <ctl:CurlTimingBar Grid.Column="1" Start="{Binding Start}" Length="{Binding Length}"
+                                                                   Classes.dns="{Binding IsDns}" Classes.connect="{Binding IsConnect}" Classes.tls="{Binding IsTls}"
+                                                                   Classes.wait="{Binding IsWait}" Classes.download="{Binding IsDownload}"/>
+                                                <TextBlock Grid.Column="2" Classes="statValue" Text="{Binding Value}" HorizontalAlignment="Right"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Border Classes="divider" IsVisible="{Binding HasTiming}"/>
+                                <StackPanel Spacing="4" IsVisible="{Binding HasTiming}">
+                                    <TextBlock Classes="statValue" Text="{Binding TimingTotalText}" Foreground="{DynamicResource Text.Primary}"/>
+                                    <SelectableTextBlock Text="{Binding TimingMetaText}" FontSize="{StaticResource Font.Small}" Foreground="{DynamicResource Text.Muted}"
+                                                         TextWrapping="Wrap"/>
+                                </StackPanel>
+                                <StackPanel Spacing="6" IsVisible="{Binding HasHops}">
+                                    <TextBlock Classes="colHead" Text="Redirects"/>
+                                    <ItemsControl ItemsSource="{Binding Hops}">
                                         <ItemsControl.ItemTemplate>
-                                            <DataTemplate x:DataType="vm:CurlTimingRow">
-                                                <Grid ColumnDefinitions="116, *, 76" ColumnSpacing="12" Height="26">
-                                                    <TextBlock Classes="inlineLabel" Text="{Binding Label}" Foreground="{DynamicResource Text.Secondary}"/>
-                                                    <ctl:CurlTimingBar Grid.Column="1" Start="{Binding Start}" Length="{Binding Length}"
-                                                                       Classes.dns="{Binding IsDns}" Classes.connect="{Binding IsConnect}" Classes.tls="{Binding IsTls}"
-                                                                       Classes.wait="{Binding IsWait}" Classes.download="{Binding IsDownload}"/>
-                                                    <TextBlock Grid.Column="2" Classes="statValue" Text="{Binding Value}" HorizontalAlignment="Right"/>
+                                            <DataTemplate x:DataType="vm:CurlHopRow">
+                                                <Grid ColumnDefinitions="40, 52, *" ColumnSpacing="8" Margin="0,0,0,4">
+                                                    <TextBlock Classes="libStatus" Text="{Binding Status}" Classes.ok="{Binding IsSuccess}"
+                                                               Classes.redirect="{Binding IsInfo}" Classes.client="{Binding IsWarning}" Classes.bad="{Binding IsDanger}"/>
+                                                    <TextBlock Grid.Column="1" Classes="libStatus" Text="{Binding Method}"/>
+                                                    <SelectableTextBlock Grid.Column="2" Text="{Binding Url}" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}"
+                                                                         FontSize="{StaticResource Font.Small}" Foreground="{DynamicResource Text.Secondary}"/>
                                                 </Grid>
                                             </DataTemplate>
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
-                                    <Border Classes="divider" IsVisible="{Binding HasTiming}"/>
-                                    <StackPanel Spacing="4" IsVisible="{Binding HasTiming}">
-                                        <TextBlock Classes="statValue" Text="{Binding TimingTotalText}" Foreground="{DynamicResource Text.Primary}"/>
-                                        <SelectableTextBlock Text="{Binding TimingMetaText}" FontSize="{StaticResource Font.Small}" Foreground="{DynamicResource Text.Muted}"
-                                                             TextWrapping="Wrap"/>
-                                    </StackPanel>
-                                    <StackPanel Spacing="6" IsVisible="{Binding HasHops}">
-                                        <TextBlock Classes="colHead" Text="Redirects"/>
-                                        <ItemsControl ItemsSource="{Binding Hops}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate x:DataType="vm:CurlHopRow">
-                                                    <Grid ColumnDefinitions="40, 52, *" ColumnSpacing="8" Margin="0,0,0,4">
-                                                        <TextBlock Classes="libStatus" Text="{Binding Status}" Classes.ok="{Binding IsSuccess}"
-                                                                   Classes.redirect="{Binding IsInfo}" Classes.client="{Binding IsWarning}" Classes.bad="{Binding IsDanger}"/>
-                                                        <TextBlock Grid.Column="1" Classes="libStatus" Text="{Binding Method}"/>
-                                                        <SelectableTextBlock Grid.Column="2" Text="{Binding Url}" TextWrapping="Wrap" FontFamily="{StaticResource MonoFont}"
-                                                                             FontSize="{StaticResource Font.Small}" Foreground="{DynamicResource Text.Secondary}"/>
-                                                    </Grid>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                    </StackPanel>
                                 </StackPanel>
-                            </ScrollViewer>
-                            </DataTemplate></ctl:Deferred>
-                        </TabItem>
-
-                        <TabItem Header="Logs">
-                            <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
-                            <Border Classes="card output" ClipToBounds="True">
-                                <TextBox Classes="out" Text="{Binding FullLog}" IsReadOnly="True" AcceptsReturn="True"
-                                         PlaceholderText="The verbose exchange shows up here."/>
-                            </Border>
-                            </DataTemplate></ctl:Deferred>
-                        </TabItem>
-
-                        <TabItem Header="TLS">
-                            <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
-                            <Border Classes="card output" ClipToBounds="True">
-                                <TextBox Classes="out" Text="{Binding SslLog}" IsReadOnly="True" AcceptsReturn="True"
-                                         PlaceholderText="Certificate, chain and cipher of an https:// request."/>
-                            </Border>
-                            </DataTemplate></ctl:Deferred>
-                        </TabItem>
-
-                        <!-- Renders the ACTUAL response body (code-behind calls NavigateToString) rather than re-navigating to the
-                             URL, so it reflects the exact document the configured request returned — via the same proxy /
-                             override IP / interface. White page canvas (WebPage.Background) like a real browser. WebNotice takes
-                             the page's place when no native web engine comes up (e.g. WebKitGTK missing on Linux). -->
-                        <TabItem Header="Preview">
-                            <Border Classes="card" Background="{StaticResource WebPage.Background}" Padding="0" ClipToBounds="True">
-                                <Panel x:Name="WebHost">
-                                    <NativeWebView x:Name="Web"/>
-                                    <Border x:Name="WebNotice" IsVisible="False" Background="{DynamicResource Bg.Inset}" CornerRadius="9">
-                                        <TextBlock x:Name="WebNoticeText" Margin="24" TextWrapping="Wrap" TextAlignment="Center"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   FontSize="{StaticResource Font.Body}" Foreground="{DynamicResource Text.Secondary}"/>
-                                    </Border>
-                                </Panel>
-                            </Border>
-                        </TabItem>
-                    </TabControl>
-                </Grid>
-            </TabItem>
-
-            <!-- ======== CODE ======== -->
-            <TabItem Header="Code">
-                <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
-                <Grid RowDefinitions="Auto, *" RowSpacing="10">
-                    <Grid ColumnDefinitions="Auto, *, Auto" ColumnSpacing="8">
-                        <ComboBox Classes="field" ItemsSource="{Binding SnippetLanguages}" SelectedItem="{Binding SnippetLanguage}" MinWidth="160"/>
-                        <TextBlock Grid.Column="1" Classes="hint codeHint" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
-                                   Text="Paste curl into the URL box to import it."
-                                   ToolTip.Tip="The request as it would be sent. Paste a curl one back into the URL box to import it."/>
-                        <Button Grid.Column="2" Classes="secondary" Command="{Binding CopySnippetCommand}">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Path Classes="glyph" Data="{StaticResource CurlGlyphCopy}"/>
-                                <TextBlock Text="Copy" VerticalAlignment="Center"/>
                             </StackPanel>
-                        </Button>
-                    </Grid>
-                    <Border Grid.Row="1" Classes="card output" ClipToBounds="True">
-                        <!-- capped for display like the other output boxes (a multi-MB body is in every language's snippet);
-                             Copy takes the full SnippetCode -->
-                        <TextBox Classes="out" Text="{Binding SnippetCode, Mode=OneWay, Converter={x:Static helpers:DisplayCapConverter.Instance}}"
-                                 IsReadOnly="True" AcceptsReturn="True"/>
-                    </Border>
-                </Grid>
-                </DataTemplate></ctl:Deferred>
-            </TabItem>
+                        </ScrollViewer>
+                        </DataTemplate></ctl:Deferred>
+                    </TabItem>
 
-            <!-- ======== SAVED + HISTORY ======== -->
-            <TabItem Header="Saved">
+                    <TabItem Header="Logs">
+                        <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
+                        <Border Classes="card output" ClipToBounds="True">
+                            <TextBox Classes="out" Text="{Binding FullLog}" IsReadOnly="True" AcceptsReturn="True"
+                                     PlaceholderText="The verbose exchange shows up here."/>
+                        </Border>
+                        </DataTemplate></ctl:Deferred>
+                    </TabItem>
+
+                    <TabItem Header="TLS">
+                        <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
+                        <Border Classes="card output" ClipToBounds="True">
+                            <TextBox Classes="out" Text="{Binding SslLog}" IsReadOnly="True" AcceptsReturn="True"
+                                     PlaceholderText="Certificate, chain and cipher of an https:// request."/>
+                        </Border>
+                        </DataTemplate></ctl:Deferred>
+                    </TabItem>
+
+                    <!-- Renders the ACTUAL response body (code-behind calls NavigateToString) rather than re-navigating to the
+                         URL, so it reflects the exact document the configured request returned — via the same proxy /
+                         override IP / interface. White page canvas (WebPage.Background) like a real browser. WebNotice takes
+                         the page's place when no native web engine comes up (e.g. WebKitGTK missing on Linux). -->
+                    <TabItem Header="Preview">
+                        <Border Classes="card" Background="{StaticResource WebPage.Background}" Padding="0" ClipToBounds="True">
+                            <Panel x:Name="WebHost">
+                                <NativeWebView x:Name="Web"/>
+                                <Border x:Name="WebNotice" IsVisible="False" Background="{DynamicResource Bg.Inset}" CornerRadius="9">
+                                    <TextBlock x:Name="WebNoticeText" Margin="24" TextWrapping="Wrap" TextAlignment="Center"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               FontSize="{StaticResource Font.Body}" Foreground="{DynamicResource Text.Secondary}"/>
+                                </Border>
+                            </Panel>
+                        </Border>
+                    </TabItem>
+                </TabControl>
+            </Grid>
+
+            <!-- ======== SAVED + HISTORY ========
+                 Column 0: a sidebar the request stays next to, instead of a tab you leave it for. Deferred, so none of
+                 this is built until it is first opened. -->
+            <Border x:Name="LibraryPane" Classes="card" Padding="12" Margin="0,0,12,0" Width="300"
+                    IsVisible="{Binding IsLibraryOpen}">
                 <ctl:Deferred><DataTemplate x:DataType="vm:CurlViewModel">
                 <Grid RowDefinitions="Auto, *, Auto" RowSpacing="8">
                     <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
@@ -1458,10 +1566,16 @@
                             <ListBoxItem Content="{Binding SavedTabText}"/>
                             <ListBoxItem Content="{Binding HistoryTabText}"/>
                         </ListBox>
-                        <Button Grid.Column="1" Classes="secondary compact" Content="Save current…" Command="{Binding OpenSaveCommand}"
-                                IsVisible="{Binding LibraryShowSaved}"/>
-                        <Button Grid.Column="1" Classes="ghost compact" Content="Clear" Command="{Binding ClearRecentCommand}"
-                                IsVisible="{Binding LibraryShowHistory}" IsEnabled="{Binding !NoRecent}"/>
+                        <!-- icons, not words: the sidebar is narrow and the switch takes the line -->
+                        <Button Grid.Column="1" Classes="quiet" Command="{Binding OpenSaveCommand}" IsVisible="{Binding LibraryShowSaved}"
+                                ToolTip.Tip="Save the request you have open (Ctrl+S)" AutomationProperties.Name="Save the current request">
+                            <Path Classes="glyph" Data="{StaticResource CurlGlyphSave}"/>
+                        </Button>
+                        <Button Grid.Column="1" Classes="quiet danger" Command="{Binding ClearRecentCommand}"
+                                IsVisible="{Binding LibraryShowHistory}" IsEnabled="{Binding !NoRecent}"
+                                ToolTip.Tip="Clear the history" AutomationProperties.Name="Clear the history">
+                            <Path Classes="glyph" Data="{StaticResource CurlGlyphTrash}"/>
+                        </Button>
                     </Grid>
 
                     <Panel Grid.Row="1">
@@ -1563,30 +1677,11 @@
                     </Panel>
 
                     <TextBlock Grid.Row="2" Classes="hint"
-                               Text="Saved: full request, auth too · History: method, URL, status."
+                               Text="Saved keeps the whole request · History keeps method, URL and status."
                                ToolTip.Tip="Saved requests are stored in your Echoes profile — headers, body and auth included. History keeps only method, URL and status between sessions."/>
                 </Grid>
                 </DataTemplate></ctl:Deferred>
-            </TabItem>
-        </TabControl>
-
-        <!-- status · time · size (+ a short confirmation). Wide: floats at the right end of the section strip; narrow: its own
-             line above it. Not hit-testable, so it never steals a tab click. -->
-        <StackPanel x:Name="Summary" Orientation="Horizontal" Spacing="10" Margin="0,12,0,0" IsHitTestVisible="False" IsVisible="{Binding ShowSummary}">
-            <TextBlock Classes="flash" Text="{Binding FlashText}" IsVisible="{Binding HasFlash}" MaxWidth="260"/>
-            <Border Classes="badge" IsVisible="{Binding HasResponse}" Classes.success="{Binding StatusSuccess}" Classes.info="{Binding StatusInfo}"
-                    Classes.warning="{Binding StatusWarning}" Classes.danger="{Binding StatusDanger}">
-                <TextBlock Text="{Binding StatusText}" FontFamily="{StaticResource MonoFont}"/>
             </Border>
-            <TextBlock Classes="statValue" Text="{Binding RequestTimeText}">
-                <TextBlock.IsVisible>
-                    <MultiBinding Converter="{x:Static BoolConverters.Or}">
-                        <Binding Path="HasResponse"/>
-                        <Binding Path="IsWorking"/>
-                    </MultiBinding>
-                </TextBlock.IsVisible>
-            </TextBlock>
-            <TextBlock Classes="statValue" Text="{Binding ResponseSizeText}" IsVisible="{Binding HasBodySize}"/>
-        </StackPanel>
+        </Grid>
     </Grid>
 </UserControl>

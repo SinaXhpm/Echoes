@@ -11,6 +11,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
+using Avalonia.Reactive;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Echoes.Helpers;
@@ -65,6 +66,10 @@ namespace Echoes.Views
             KeyDown += OnViewKeyDown;
             InstallRenameFocus();
 
+            // the panes follow the page's own width (a resized window, a phone, the mobile carousel)
+            this.GetObservable(BoundsProperty).Subscribe(new AnonymousObserver<Rect>(_ => ApplyLayout()));
+            PaneSplit.DragCompleted += (_, _) => StoreSplit();
+
             // a phone keyboard has no Ctrl+S: the menu doesn't offer one
             if (AppPlatform.IsMobile && MoreButton.Flyout is MenuFlyout more)
                 foreach (var item in more.Items.OfType<MenuItem>()) item.InputGesture = null;
@@ -84,6 +89,7 @@ namespace Echoes.Views
             {
                 _vm.RenderWebRequested += OnRenderWebRequested;
                 _vm.PropertyChanged += OnVmPropertyChanged;
+                ApplyLayout();
             }
         }
 
@@ -101,7 +107,63 @@ namespace Echoes.Views
             // the Save panel opens with its name selected, ready to type over
             if (e.PropertyName == nameof(CurlViewModel.IsSaveOpen) && _vm?.IsSaveOpen == true)
                 Dispatcher.UIThread.Post(() => { SaveNameBox.Focus(); SaveNameBox.SelectAll(); }, DispatcherPriority.Input);
+            if (e.PropertyName is nameof(CurlViewModel.SectionIndex) or nameof(CurlViewModel.IsLibraryOpen)) ApplyLayout();
             if (e.PropertyName != null && StripLabels.Contains(e.PropertyName)) ScheduleStripRelayout();
+        }
+
+        // ================================================================== the two panes
+
+        // Under this the request and its response can't both be read side by side (two usable panes, the handle between
+        // them and the page's own padding): one pane at a time instead, SectionIndex choosing which.
+        private const double SplitMin = 740;
+        private const double LibraryWidth = 300;   // the sidebar's own width while the panes have room of their own
+        private const int SplitFloor = 20, SplitCeil = 80;
+
+        // Lays the workspace out for the width there is: [saved] request | response, or one pane (or the sidebar alone).
+        // Everything the two layouts disagree about is set here — one place, rather than style rules racing each other.
+        private void ApplyLayout()
+        {
+            if (_vm is null) return;
+            double width = Bounds.Width;
+            bool split = width <= 0 || width >= SplitMin;   // before the first layout: the desktop case
+            bool sideAlone = !split && _vm.IsLibraryOpen;   // no room for a pane beside it: the sidebar is the page
+
+            _vm.IsSplit = split;
+
+            double p = Math.Clamp(_vm.SplitPercent, SplitFloor, SplitCeil);
+            var star = new GridLength(1, GridUnitType.Star);
+            var none = new GridLength(0);
+            var cols = Workspace.ColumnDefinitions;
+            cols[0].Width = sideAlone ? star : GridLength.Auto;
+            cols[1].Width = split ? new GridLength(p, GridUnitType.Star) : sideAlone ? none : star;
+            cols[2].Width = split ? GridLength.Auto : none;
+            cols[3].Width = split ? new GridLength(100 - p, GridUnitType.Star) : none;
+
+            LibraryPane.Width = sideAlone ? double.NaN : LibraryWidth;
+            LibraryPane.Margin = sideAlone ? default : new Thickness(0, 0, 12, 0);
+
+            // one pane at a time: both live in the same column, and only the chosen one is up
+            Grid.SetColumn(ResponsePane, split ? 3 : 1);
+            RequestPane.IsVisible = !sideAlone && _vm.RequestShown;
+            ResponsePane.IsVisible = !sideAlone && _vm.ResponseShown;
+            PaneSplit.IsVisible = split;
+
+            // a pane's caption row: its name while both are up, the switch between them when only one is
+            RequestTitle.IsVisible = split;
+            ResponseTitle.IsVisible = split;
+            RequestSwitch.IsVisible = !split;
+            ResponseSwitch.IsVisible = !split;
+        }
+
+        // The handle was let go: keep where it sits as a share of the two panes, so the next window size (and the next
+        // session) opens the same way.
+        private void StoreSplit()
+        {
+            if (_vm is null || !_vm.IsSplit) return;
+            double left = RequestPane.Bounds.Width, right = ResponsePane.Bounds.Width;
+            if (left <= 0 || right <= 0) return;
+            _vm.SplitPercent = (int)Math.Round(Math.Clamp(left / (left + right) * 100, SplitFloor, SplitCeil));
+            ApplyLayout();   // back to star widths, so a resize keeps the share rather than the pixels
         }
 
         // A tab header that grows in place (its count badge appears) is re-measured, but its strip's panel isn't always
@@ -259,17 +321,52 @@ namespace Echoes.Views
             else if (e.Key == Key.Escape && _vm is { SearchText.Length: > 0 }) { _vm.SearchText = string.Empty; e.Handled = true; }   // (empty: a phone's Back goes on)
         }
 
+        // Keys the XAML's KeyBindings can't carry: these move focus, or depend on what is on screen. (Send, save, import
+        // and the sidebar are KeyBindings; Ctrl+1…9 belongs to the app's tab bar, so the tabs here answer to Alt.)
         private void OnViewKeyDown(object? sender, KeyEventArgs e)
         {
+            if (_vm is null) return;
             bool cmd = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
-            if (cmd && e.Key == Key.F && _vm is { HasBodyText: true })
+            bool alt = (e.KeyModifiers & KeyModifiers.Alt) != 0;
+            bool shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+
+            if (cmd && e.Key == Key.F && _vm.HasBodyText)
             {
                 _vm.SectionIndex = 1;
                 _vm.ResponseTabIndex = 0;
                 Dispatcher.UIThread.Post(() => { SearchInput.Focus(); SearchInput.SelectAll(); }, DispatcherPriority.Input);
                 e.Handled = true;
             }
+            else if (cmd && e.Key == Key.L)
+            {
+                _vm.SectionIndex = 0;
+                Dispatcher.UIThread.Post(() =>
+                {
+                    if (InnerTextBox(UrlBox) is { } tb) { tb.Focus(); tb.SelectAll(); }
+                }, DispatcherPriority.Input);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Escape && _vm.IsWorking && !AppPlatform.IsMobile)   // (a phone's Back stays its own)
+            {
+                _vm.StopCurlCommand.Execute(null);
+                e.Handled = true;
+            }
+            else if (alt && Digit(e.Key) is { } n)
+            {
+                // Alt+1…7 the request's tabs (Params … Code), Alt+Shift+1…6 the response's (Body … Preview)
+                if (shift && n <= 6) { _vm.SectionIndex = 1; _vm.ResponseTabIndex = n - 1; }
+                else if (!shift && n <= CurlViewModel.CodeTab + 1) { _vm.SectionIndex = 0; _vm.RequestTabIndex = n - 1; }
+                else return;
+                e.Handled = true;
+            }
         }
+
+        private static int? Digit(Key key) => key switch
+        {
+            >= Key.D1 and <= Key.D9 => key - Key.D1 + 1,
+            >= Key.NumPad1 and <= Key.NumPad9 => key - Key.NumPad1 + 1,
+            _ => null,
+        };
 
         private void OnRenameKeyDown(object? sender, KeyEventArgs e)
         {

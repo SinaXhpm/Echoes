@@ -29,10 +29,22 @@ public sealed record NicOption(string Display, string? Ip)
 public partial class CurlViewModel : ObservableObject
 {
     private readonly ToolStore Store = ToolStore.Current;   // this instance's settings: its own copy when it is one of several tabs (ToolStore)
-    // Outer section: 0 Request · 1 Response · 2 Code · 3 Saved
+
+    // The page is two panes side by side — the request on the left, its response on the right (CurlView lays them out and
+    // sets IsSplit from its own width). Too narrow for two (a phone, a slim window): one pane at a time, and SectionIndex
+    // says which — 0 request · 1 response. Both are shown while split, so SectionIndex then only decides what a phone-sized
+    // window would come back to.
     [ObservableProperty] private int _sectionIndex;
+    [ObservableProperty] private bool _isSplit = true;
+    /// <summary>Request tab: 0 Params · 1 Headers · 2 Body · 3 Auth · 4 Cookies · 5 Options · 6 Code.</summary>
     [ObservableProperty] private int _requestTabIndex;
+    /// <summary>Response tab: 0 Body · 1 Headers · 2 Timing · 3 Logs · 4 TLS · 5 Preview.</summary>
     [ObservableProperty] private int _responseTabIndex;
+
+    /// <summary>Is the request pane on screen? (Split: always. Otherwise only while it is the chosen pane.)</summary>
+    public bool RequestShown => IsSplit || SectionIndex == 0;
+    /// <summary>Is the response pane on screen?</summary>
+    public bool ResponseShown => IsSplit || SectionIndex == 1;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle))]
@@ -245,8 +257,10 @@ public partial class CurlViewModel : ObservableObject
         Compressed = ps.GetBool("curl.compressed", true);
         HttpVersionIndex = Math.Clamp(ps.GetInt("curl.http", 0), 0, 3);
         SnippetLanguage = ps.GetSetting("curl.snippetLang") is { Length: > 0 } sl && RequestSnippets.Languages.Contains(sl) ? sl : "curl";
-        RequestTabIndex = Math.Clamp(ps.GetInt("curl.reqTab", 0), 0, 5);
+        RequestTabIndex = Math.Clamp(ps.GetInt("curl.reqTab", 0), 0, CodeTab);
         LibraryIndex = Math.Clamp(ps.GetInt("curl.library", 0), 0, 1);
+        IsLibraryOpen = ps.GetBool("curl.libraryOpen");
+        SplitPercent = Math.Clamp(ps.GetInt("curl.split", 50), 20, 80);
         if (migrate) SchedulePersist();
     }
 
@@ -268,9 +282,12 @@ public partial class CurlViewModel : ObservableObject
         else if (n == nameof(Proxy)) _keepProxy = null;
         else if (n == nameof(ProxyPass)) _keepProxyPass = null;
         if (PersistProps.Contains(n)) SchedulePersist();
-        // The request's sub-tab and the Saved / History switch come back too (saved at once: one value, no typing).
+        // The request's sub-tab, the Saved / History switch, the sidebar and where the panes are split come back too
+        // (saved at once: one value, no typing).
         else if (n == nameof(RequestTabIndex) && RequestTabIndex >= 0) SaveIndex("curl.reqTab", RequestTabIndex);
         else if (n == nameof(LibraryIndex) && LibraryIndex >= 0) SaveIndex("curl.library", LibraryIndex);
+        else if (n == nameof(SplitPercent)) SaveIndex("curl.split", SplitPercent);
+        else if (n == nameof(IsLibraryOpen)) Store.Profile.SetBool("curl.libraryOpen", IsLibraryOpen);
     }
 
     private void SaveIndex(string key, int value)
@@ -419,19 +436,33 @@ public partial class CurlViewModel : ObservableObject
     // The TLS tab's report is a second connection and handshake to the host: made when the tab is opened for this response,
     // not on every send (a phone woke its radio twice per request for a tab rarely looked at).
     private (CurlRequest Req, string? Nic, int Gen)? _tlsPending;
-    private const int ResponseSection = 1, TlsTab = 4;
+    private const int TlsTab = 4;
 
     partial void OnSectionIndexChanged(int value)
     {
+        OnPropertyChanged(nameof(RequestShown));
+        OnPropertyChanged(nameof(ResponseShown));
         StartTlsProbeIfShown();
-        if (value == CodeSection && _snippetDirty) RegenerateSnippet();
+    }
+
+    partial void OnIsSplitChanged(bool value)
+    {
+        OnPropertyChanged(nameof(RequestShown));
+        OnPropertyChanged(nameof(ResponseShown));
+        StartTlsProbeIfShown();
     }
 
     partial void OnResponseTabIndexChanged(int value) => StartTlsProbeIfShown();
 
+    // The snippet is rebuilt when its tab comes up, not while it's away (see ScheduleSnippet).
+    partial void OnRequestTabIndexChanged(int value)
+    {
+        if (value == CodeTab && _snippetDirty) RegenerateSnippet();
+    }
+
     private void StartTlsProbeIfShown()
     {
-        if (_tlsPending is not { } p || SectionIndex != ResponseSection || ResponseTabIndex != TlsTab) return;
+        if (_tlsPending is not { } p || !ResponseShown || ResponseTabIndex != TlsTab) return;
         _tlsPending = null;
         if (p.Gen == _sslGen) _ = RunTlsProbe(p.Req, p.Nic, p.Gen);
     }

@@ -561,14 +561,14 @@ public partial class CurlViewModel
     partial void OnSnippetLanguageChanged(string value) => RegenerateSnippet();
 
     // Every keystroke used to rebuild the whole snippet (re-escaping a 1 MB body each time): rebuilt once typing pauses,
-    // and only while Code is the open section (otherwise when it's opened, or copied).
+    // and only while Code is the open request tab (otherwise when it's opened, or copied).
     private Avalonia.Threading.DispatcherTimer? _snippetTimer;
     private bool _snippetDirty;
-    private const int CodeSection = 2;
+    internal const int CodeTab = 6;
 
     private void ScheduleSnippet()
     {
-        if (SectionIndex != CodeSection)
+        if (RequestTabIndex != CodeTab)
         {
             _snippetTimer?.Stop();
             _snippetDirty = true;

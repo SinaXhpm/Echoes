@@ -395,6 +395,7 @@ A complete HTTP client, like Postman or Insomnia, that understands curl.
   <img src="docs/screenshots/curl-http-client.png" width="640" alt="Echoes cURL HTTP client: a POST request with a JSON body and the pretty-printed JSON response with status, time and size">
 </p>
 
+- **Request and response side by side,** with a splitter you can drag; on a narrow window or a phone they take turns. Saved requests and history sit in a sidebar, and keyboard shortcuts reach everything: **Ctrl+Enter** send (**Esc** stops), **Ctrl+L** the URL, **Ctrl+F** search, **Ctrl+S** save, **Ctrl+I** import, **Ctrl+B** the sidebar, **Alt+1…7** the request tabs and **Alt+Shift+1…6** the response tabs.
 - **Import curl commands:** paste any `curl` command (bash, cmd or PowerShell, or a browser's "Copy as cURL") and the method, URL, headers, body, auth, cookies, proxy and options are filled in.
 - Edit query parameters, headers, the body (JSON / XML / text with validation, form, multipart with files), auth and cookies.
 - Send with your system's curl or the built-in engine (HTTP/1.1, HTTP/2, and HTTP/3 on Windows 11 and on Linux with libmsquic), through an HTTP or SOCKS proxy, with an IP override or from a chosen network interface.
