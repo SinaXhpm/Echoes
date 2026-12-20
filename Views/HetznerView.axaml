@@ -470,6 +470,26 @@
             <Setter Property="IsVisible" Value="False"/>
         </Style>
 
+        <!-- floating IPs: the same list | details pair -->
+        <Style Selector="Grid#FipPage > Panel#FipDetailHost">
+            <Setter Property="Grid.Column" Value="1"/>
+            <Setter Property="Margin" Value="12,0,0,0"/>
+        </Style>
+        <Style Selector="Grid#HzMain.narrow Grid#FipPage > Border#FipListCard">
+            <Setter Property="Grid.ColumnSpan" Value="2"/>
+        </Style>
+        <Style Selector="Grid#HzMain.narrow Grid#FipPage > Panel#FipDetailHost">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+        <Style Selector="Grid#HzMain.narrow Grid#FipPage.detail > Panel#FipDetailHost">
+            <Setter Property="IsVisible" Value="True"/>
+            <Setter Property="Grid.Column" Value="0"/><Setter Property="Grid.ColumnSpan" Value="2"/>
+            <Setter Property="Margin" Value="0"/>
+        </Style>
+        <Style Selector="Grid#HzMain.narrow Grid#FipPage.detail > Border#FipListCard">
+            <Setter Property="IsVisible" Value="False"/>
+        </Style>
+
         <!-- record sets: one line under column heads (wide) / two lines, heads hidden (narrow) -->
         <Style Selector="Grid#HzMain.narrow Border#RrHeader">
             <Setter Property="IsVisible" Value="False"/>
@@ -585,8 +605,10 @@
                     </Grid>
                 </Border>
 
-                <!-- the project form: add a project, or edit the selected one. The token box is never filled in -->
-                <StackPanel IsVisible="{Binding IsProjectFormOpen}" Spacing="12" Margin="4,10,4,4">
+                <!-- the project form: add a project, or edit the selected one. The token box is never filled in.
+                     Built the first time the form opens (Deferred): with a project already saved it never does. -->
+                <ctl:Deferred IsVisible="{Binding IsProjectFormOpen}"><DataTemplate x:DataType="vm:HetznerViewModel">
+                <StackPanel Spacing="12" Margin="4,10,4,4">
                     <Border Classes="divider"/>
                     <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
                         <StackPanel Spacing="3">
@@ -636,11 +658,12 @@
 
                     <CheckBox IsChecked="{Binding FormUseProxy}" Content="Use a proxy"
                               ToolTip.Tip="Send this project's API calls through an HTTP or SOCKS5 proxy"/>
-                    <Grid x:Name="ProjProxy" ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="12" Margin="0,-4,0,0"
-                          IsVisible="{Binding FormUseProxy}">
+                    <!-- the proxy rows follow the checkbox (Deferred) -->
+                    <ctl:Deferred IsVisible="{Binding FormUseProxy}"><DataTemplate x:DataType="vm:HetznerViewModel">
+                    <Grid x:Name="ProjProxy" ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="12" Margin="0,-4,0,0">
                         <StackPanel x:Name="ProjProxyAddrField">
                             <TextBlock Classes="fieldLabel" Text="Proxy"/>
-                            <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding FormProxy}" TextInputOptions.ContentType="Url"
+                            <AutoCompleteBox Classes="field" Text="{Binding FormProxy}" TextInputOptions.ContentType="Url"
                                              ItemsSource="{Binding ProxyHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                              PlaceholderText="host:port" ToolTip.Tip="HTTP or SOCKS5 proxy, e.g. 127.0.0.1:1080"/>
                         </StackPanel>
@@ -653,6 +676,7 @@
                             <TextBox Classes="field" Text="{Binding FormProxyPass}" PasswordChar="*" IsUndoEnabled="False" PlaceholderText="Optional"/>
                         </StackPanel>
                     </Grid>
+                    </DataTemplate></ctl:Deferred>
 
                     <Border Classes="note danger" IsVisible="{Binding FormError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Text="{Binding FormError}"/>
@@ -665,6 +689,7 @@
                         <Button Classes="secondary" Command="{Binding CancelProjectCommand}" Content="Cancel" IsVisible="{Binding CanCancelForm}"/>
                     </WrapPanel>
                 </StackPanel>
+                </DataTemplate></ctl:Deferred>
             </StackPanel>
         </Border>
 
@@ -788,6 +813,37 @@
                                         <TextBlock Classes="hint" Text="{Binding PowerText}"/>
                                         <ProgressBar Minimum="0" Maximum="100" Value="{Binding PowerProgress, Mode=OneWay}" Height="4" MinHeight="4"/>
                                     </StackPanel>
+
+                                    <!-- the settings: the three reached for most, the rest under More (each opens the action form) -->
+                                    <WrapPanel ItemSpacing="8" LineSpacing="8">
+                                        <Button Classes="secondary" Content="Rescale" Command="{Binding OpenActCommand}" CommandParameter="Rescale"
+                                                ToolTip.Tip="Move the server to another type (Hetzner needs it powered off)"/>
+                                        <Button Classes="secondary" Content="Rescue" Command="{Binding OpenActCommand}" CommandParameter="Rescue"
+                                                ToolTip.Tip="Start from a small repair system instead of the disk, to fix a server that won't boot"/>
+                                        <Button Classes="secondary" Command="{Binding OpenActCommand}" CommandParameter="Password"
+                                                ToolTip.Tip="Have Hetzner set a new root password and show it once">
+                                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                                <Path Classes="glyph" Data="{StaticResource HzGlyphLock}"/>
+                                                <TextBlock Text="Root password" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Classes="icon" ToolTip.Tip="More settings" AutomationProperties.Name="More server settings">
+                                            <Path Classes="glyph dots" Data="{StaticResource HzGlyphMore}"/>
+                                            <Button.Flyout>
+                                                <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                    <MenuItem Header="Rename…" Command="{Binding OpenActCommand}" CommandParameter="Rename"/>
+                                                    <MenuItem Header="Reverse DNS…" Command="{Binding OpenActCommand}" CommandParameter="Ptr"/>
+                                                    <MenuItem Header="Protection…" Command="{Binding OpenActCommand}" CommandParameter="Protect"/>
+                                                    <MenuItem Header="Backups…" Command="{Binding OpenActCommand}" CommandParameter="Backups"/>
+                                                    <MenuItem Header="Install image (ISO)…" Command="{Binding OpenActCommand}" CommandParameter="Iso"/>
+                                                    <MenuItem Header="Snapshot the disk…" Command="{Binding OpenActCommand}" CommandParameter="Snapshot"/>
+                                                    <Separator/>
+                                                    <MenuItem Header="Rebuild from an image…" Command="{Binding OpenActCommand}" CommandParameter="Rebuild"/>
+                                                    <MenuItem Header="Delete the server…" Command="{Binding OpenActCommand}" CommandParameter="Delete"/>
+                                                </MenuFlyout>
+                                            </Button.Flyout>
+                                        </Button>
+                                    </WrapPanel>
 
                                     <ItemsControl ItemsSource="{Binding ServerFields}">
                                         <ItemsControl.ItemTemplate>
@@ -972,7 +1028,7 @@
                           helpers:Responsive.BreakWidth="680" IsVisible="{Binding HasZone}">
                         <Grid x:Name="DnsFind" ColumnDefinitions="*, Auto" ColumnSpacing="8">
                             <TextBox Grid.Column="0" Classes="field" Text="{Binding SearchText}" PlaceholderText="Search"
-                                     helpers:InputAssist.SelectAllOnFocus="True" Padding="8,0,8,0" AutomationProperties.Name="Search record sets">
+ Padding="8,0,8,0" AutomationProperties.Name="Search record sets">
                                 <TextBox.InnerLeftContent>
                                     <Path Classes="glyph" Data="{StaticResource HzGlyphSearch}" Stroke="{DynamicResource Text.Muted}" Margin="12,0,0,0"/>
                                 </TextBox.InnerLeftContent>
@@ -1093,6 +1149,129 @@
                             <TextBlock Grid.Row="1" Classes="emptyText" IsVisible="{Binding IsLoadingRrsets}" Text="Loading record sets…"/>
                         </Grid>
                     </Border>
+                </Grid>
+                </DataTemplate></ctl:Deferred>
+            </TabItem>
+
+            <!-- ======================= FLOATING IPS ======================= -->
+            <TabItem Header="Floating IPs">
+                <ctl:Deferred><DataTemplate x:DataType="vm:HetznerViewModel">
+                <Grid RowDefinitions="Auto, *" RowSpacing="8">
+                    <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
+                        <TextBlock Classes="tabHint" VerticalAlignment="Center"
+                                   Text="An address the project owns, not a server: route it to another server and it answers there in seconds."/>
+                        <Button Grid.Column="1" Classes="primary" Command="{Binding OpenActCommand}" CommandParameter="FipCreate"
+                                VerticalAlignment="Top" IsEnabled="{Binding HasProject}" AutomationProperties.Name="New floating IP"
+                                ToolTip.Tip="Make a new floating IP in this project">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Path Classes="glyph" Data="{StaticResource HzGlyphPlus}"/>
+                                <TextBlock Classes="wideOnly" Text="New floating IP" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+
+                    <Grid x:Name="FipPage" Grid.Row="1" ColumnDefinitions="5*, 6*" Classes.detail="{Binding FloatingIpDetailOpen}">
+                        <Border x:Name="FipListCard" Classes="card output" ClipToBounds="True">
+                            <Panel>
+                                <ListBox x:Name="FipList" Classes="rows plain" ItemsSource="{Binding FloatingIps}" SelectedItem="{Binding SelectedFloatingIp}"
+                                         Background="{DynamicResource Bg.Inset}" BorderThickness="0" Padding="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled" Tapped="OnFloatingIpTapped">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:HzFloatingIp">
+                                            <Grid ColumnDefinitions="Auto, *, Auto" RowDefinitions="Auto, Auto, Auto" ColumnSpacing="10" Margin="12,8">
+                                                <Ellipse Grid.Column="0" Classes="srvDot" Classes.run="{Binding IsAssigned}" Classes.off="{Binding !IsAssigned}"/>
+                                                <TextBlock Grid.Column="1" Classes="recName" FontWeight="SemiBold" Text="{Binding DisplayName}"/>
+                                                <TextBlock Grid.Column="2" Classes="recMeta" Text="{Binding TypeText}"/>
+                                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="recContent" Margin="0,2,0,0"
+                                                           Text="{Binding Ip}"/>
+                                                <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Classes="recMeta" Margin="0,2,0,0">
+                                                    <Run Text="{Binding AssignedText, Mode=OneWay}"/>
+                                                    <Run Text="{Binding HomeLocation, StringFormat='· {0}', Mode=OneWay}"/>
+                                                </TextBlock>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Classes="emptyText" IsVisible="{Binding ShowFloatingIpsEmpty}"
+                                           Text="No floating IPs in this project. Make one for an address that can follow whichever server is standing in."/>
+                                <TextBlock Classes="emptyText" IsVisible="{Binding IsLoadingFloatingIps}" Text="Loading floating IPs…"/>
+                            </Panel>
+                        </Border>
+
+                        <!-- the selected address -->
+                        <Panel x:Name="FipDetailHost">
+                            <Border Classes="card" Padding="16,12" IsVisible="{Binding HasFloatingIp}">
+                                <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+                                    <StackPanel Spacing="10" Margin="0,0,12,0">
+                                        <Grid ColumnDefinitions="Auto, *, Auto" ColumnSpacing="8">
+                                            <Button Grid.Column="0" Classes="icon narrowOnly" Command="{Binding CloseFloatingIpDetailsCommand}"
+                                                    ToolTip.Tip="All floating IPs" AutomationProperties.Name="Back to all floating IPs">
+                                                <Path Classes="glyph" Data="{StaticResource HzGlyphBack}"/>
+                                            </Button>
+                                            <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                                <TextBlock Classes="sectionTitle" Text="{Binding SelectedFloatingIp.DisplayName, FallbackValue=''}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock Classes="hint" Text="{Binding SelectedFloatingIp.MetaText, FallbackValue=''}"/>
+                                            </StackPanel>
+                                            <Border Grid.Column="2" Classes="badge" VerticalAlignment="Top"
+                                                    Classes.success="{Binding SelectedFloatingIp.IsAssigned, FallbackValue=False}"
+                                                    Classes.danger="{Binding SelectedFloatingIp.Blocked, FallbackValue=False}">
+                                                <TextBlock Text="{Binding SelectedFloatingIp.AssignedText, FallbackValue=''}"/>
+                                            </Border>
+                                        </Grid>
+
+                                        <Border Classes="note warning" IsVisible="{Binding SelectedFloatingIp.Blocked, FallbackValue=False}">
+                                            <TextBlock Text="Hetzner has blocked this address. Nothing reaches it until that is cleared with Hetzner support."/>
+                                        </Border>
+
+                                        <WrapPanel ItemSpacing="8" LineSpacing="8">
+                                            <Button Classes="secondary" Content="Route to…" Command="{Binding OpenActCommand}" CommandParameter="FipAssign"
+                                                    ToolTip.Tip="Pick the server that answers on this address, or park it"/>
+                                            <Button Classes="secondary" Content="Reverse DNS" Command="{Binding OpenActCommand}" CommandParameter="FipPtr"
+                                                    ToolTip.Tip="The name this address gives back when it is looked up"/>
+                                            <Button Classes="icon" ToolTip.Tip="More" AutomationProperties.Name="More floating IP settings">
+                                                <Path Classes="glyph dots" Data="{StaticResource HzGlyphMore}"/>
+                                                <Button.Flyout>
+                                                    <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                                        <MenuItem Header="Rename…" Command="{Binding OpenActCommand}" CommandParameter="FipEdit"/>
+                                                        <MenuItem Header="Protection…" Command="{Binding OpenActCommand}" CommandParameter="FipProtect"/>
+                                                        <Separator/>
+                                                        <MenuItem Header="Delete the address…" Command="{Binding OpenActCommand}" CommandParameter="FipDelete"/>
+                                                    </MenuFlyout>
+                                                </Button.Flyout>
+                                            </Button>
+                                        </WrapPanel>
+
+                                        <ItemsControl ItemsSource="{Binding FloatingIpFields}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate x:DataType="vm:HzField">
+                                                    <Border Classes="frow">
+                                                        <Grid ColumnDefinitions="Auto, *, Auto" ColumnSpacing="10">
+                                                            <TextBlock Classes="fieldName" Text="{Binding Label}"/>
+                                                            <SelectableTextBlock Grid.Column="1" Classes="fieldValue" Classes.mono="{Binding Mono}" Text="{Binding Value}"/>
+                                                            <Button Grid.Column="2" Classes="rowBtn" VerticalAlignment="Center" IsVisible="{Binding CanCopy}"
+                                                                    Command="{Binding $parent[UserControl].((vm:HetznerViewModel)DataContext).CopyFieldCommand}"
+                                                                    CommandParameter="{Binding}" ToolTip.Tip="Copy" AutomationProperties.Name="Copy">
+                                                                <Path Classes="glyph" Data="{StaticResource HzGlyphCopy}"/>
+                                                            </Button>
+                                                        </Grid>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+
+                                        <!-- hand the address to other tools -->
+                                        <WrapPanel ItemSpacing="8" LineSpacing="8" IsVisible="{Binding HasLinks}">
+                                            <Button Classes="ghost" Content="Ping" Command="{Binding PingFloatingIpCommand}"
+                                                    ToolTip.Tip="Ping this address in the Ping tool"/>
+                                            <Button Classes="ghost" Content="WHOIS" Command="{Binding WhoisFloatingIpCommand}"
+                                                    ToolTip.Tip="Who runs this address (WHOIS)"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                </ScrollViewer>
+                            </Border>
+                        </Panel>
+                    </Grid>
                 </Grid>
                 </DataTemplate></ctl:Deferred>
             </TabItem>
@@ -1428,6 +1607,158 @@
                   </Grid>
               </Grid>
           </Border>
+          </DataTemplate></ctl:Deferred>
+      </Border>
+
+      <!-- ============ ONE FORM FOR EVERY SERVER / FLOATING IP ACTION ============
+           The view model fills the slots this action needs (a picker, a second picker, SSH keys, one or two text
+           boxes, one or two switches, a name to type) and the words around them; everything else stays hidden. -->
+      <Border IsVisible="{Binding IsActOpen}" Background="{DynamicResource Bg.App}">
+          <ctl:Deferred><DataTemplate x:DataType="vm:HetznerViewModel">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+              <Border Classes="card" Padding="20" MaxWidth="520" Margin="0,8" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+                  <StackPanel Spacing="12">
+                      <StackPanel Spacing="4">
+                          <TextBlock Classes="sectionTitle" Text="{Binding ActTitle}"/>
+                          <TextBlock Classes="pageText" Text="{Binding ActText}"/>
+                      </StackPanel>
+
+                      <Border Classes="note warning" IsVisible="{Binding HasActNote}">
+                          <TextBlock Text="{Binding ActNote}"/>
+                      </Border>
+
+                      <!-- what this action asks for -->
+                      <StackPanel Spacing="12" IsVisible="{Binding !ActDone}" IsEnabled="{Binding !IsActRunning}">
+                          <StackPanel IsVisible="{Binding ActHasPick}">
+                              <TextBlock Classes="fieldLabel" Text="{Binding ActPickLabel}"/>
+                              <ComboBox Classes="field" HorizontalAlignment="Stretch" PlaceholderText="Choose one"
+                                        ItemsSource="{Binding ActPickOptions}" SelectedItem="{Binding ActPick}"
+                                        AutomationProperties.Name="{Binding ActPickLabel}">
+                                  <ComboBox.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:HzOption">
+                                          <TextBlock TextTrimming="CharacterEllipsis">
+                                              <Run Text="{Binding Label, Mode=OneWay}"/>
+                                              <Run Text="{Binding Detail, StringFormat=' ·  {0}', Mode=OneWay}" Foreground="{DynamicResource Text.Muted}"/>
+                                          </TextBlock>
+                                      </DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                              </ComboBox>
+                          </StackPanel>
+
+                          <StackPanel IsVisible="{Binding ActHasPick2}">
+                              <TextBlock Classes="fieldLabel" Text="{Binding ActPick2Label}"/>
+                              <ComboBox Classes="field" HorizontalAlignment="Stretch" PlaceholderText="Choose one"
+                                        ItemsSource="{Binding ActPick2Options}" SelectedItem="{Binding ActPick2}"
+                                        AutomationProperties.Name="{Binding ActPick2Label}">
+                                  <ComboBox.ItemTemplate>
+                                      <DataTemplate x:DataType="vm:HzOption">
+                                          <TextBlock TextTrimming="CharacterEllipsis">
+                                              <Run Text="{Binding Label, Mode=OneWay}"/>
+                                              <Run Text="{Binding Detail, StringFormat=' ·  {0}', Mode=OneWay}" Foreground="{DynamicResource Text.Muted}"/>
+                                          </TextBlock>
+                                      </DataTemplate>
+                                  </ComboBox.ItemTemplate>
+                              </ComboBox>
+                          </StackPanel>
+
+                          <!-- SSH keys to put on the server (ticked ones) -->
+                          <StackPanel Spacing="4" IsVisible="{Binding ActHasKeys}">
+                              <TextBlock Classes="fieldLabel" Text="{Binding ActKeysLabel}"/>
+                              <Border Classes="card output" Padding="10,6" MaxHeight="180">
+                                  <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                      <ItemsControl ItemsSource="{Binding ActKeys}">
+                                          <ItemsControl.ItemTemplate>
+                                              <DataTemplate x:DataType="vm:HzPick">
+                                                  <CheckBox IsChecked="{Binding IsChosen}" Margin="0,2">
+                                                      <StackPanel Spacing="1">
+                                                          <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+                                                          <TextBlock Classes="hint" Text="{Binding Detail}" IsVisible="{Binding HasDetail}"
+                                                                     FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis"/>
+                                                      </StackPanel>
+                                                  </CheckBox>
+                                              </DataTemplate>
+                                          </ItemsControl.ItemTemplate>
+                                      </ItemsControl>
+                                  </ScrollViewer>
+                              </Border>
+                          </StackPanel>
+
+                          <StackPanel IsVisible="{Binding ActHasText}">
+                              <TextBlock Classes="fieldLabel" Text="{Binding ActTextLabel}"/>
+                              <TextBox Classes="field" Text="{Binding ActTextValue}" MaxLength="{Binding ActTextMax}"
+                                       AutomationProperties.Name="{Binding ActTextLabel}"/>
+                              <TextBlock Classes="hint" Margin="0,4,0,0" Text="{Binding ActTextHint}" TextWrapping="Wrap"
+                                         IsVisible="{Binding !!ActTextHint.Length}"/>
+                          </StackPanel>
+
+                          <StackPanel IsVisible="{Binding ActHasText2}">
+                              <TextBlock Classes="fieldLabel" Text="{Binding ActText2Label}"/>
+                              <TextBox Classes="field" Text="{Binding ActText2Value}" MaxLength="{Binding ActText2Max}"
+                                       AutomationProperties.Name="{Binding ActText2Label}"/>
+                              <TextBlock Classes="hint" Margin="0,4,0,0" Text="{Binding ActText2Hint}" TextWrapping="Wrap"
+                                         IsVisible="{Binding !!ActText2Hint.Length}"/>
+                          </StackPanel>
+
+                          <CheckBox IsVisible="{Binding ActHasSwitch}" IsChecked="{Binding ActSwitch}">
+                              <TextBlock Text="{Binding ActSwitchText}" TextWrapping="Wrap"/>
+                          </CheckBox>
+                          <CheckBox IsVisible="{Binding ActHasSwitch2}" IsChecked="{Binding ActSwitch2}">
+                              <TextBlock Text="{Binding ActSwitch2Text}" TextWrapping="Wrap"/>
+                          </CheckBox>
+
+                          <!-- the dangerous ones ask for the name in writing -->
+                          <Border Classes="confirm" IsVisible="{Binding ActNeedsTyping}">
+                              <StackPanel Spacing="6">
+                                  <TextBlock Classes="confirmText" Text="{Binding ActTypeHint}"/>
+                                  <TextBox Classes="field" Text="{Binding ActConfirmTyped}" MaxLength="80"
+                                           AutomationProperties.Name="Type the name to confirm"/>
+                              </StackPanel>
+                          </Border>
+
+                          <TextBlock Classes="hint" Text="Reading the choices from Hetzner…" IsVisible="{Binding ActLoading}"/>
+                      </StackPanel>
+
+                      <!-- a password Hetzner gives back: shown here once, never written anywhere -->
+                      <StackPanel Spacing="8" IsVisible="{Binding HasActSecret}">
+                          <Border Classes="note warning">
+                              <TextBlock Text="Hetzner shows this password once. Copy it now — it can't be read again. It is not saved or logged."/>
+                          </Border>
+                          <Border Classes="card output" Padding="10,8">
+                              <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
+                                  <SelectableTextBlock Classes="fieldValue mono" Text="{Binding ActSecret}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                                  <Button Grid.Column="1" Classes="secondary" Command="{Binding CopySecretCommand}" AutomationProperties.Name="Copy the password">
+                                      <StackPanel Orientation="Horizontal" Spacing="6">
+                                          <Path Classes="glyph" Data="{StaticResource HzGlyphCopy}"/>
+                                          <TextBlock Text="Copy" VerticalAlignment="Center"/>
+                                      </StackPanel>
+                                  </Button>
+                              </Grid>
+                          </Border>
+                      </StackPanel>
+
+                      <Border Classes="note danger" IsVisible="{Binding HasActError}">
+                          <TextBlock Text="{Binding ActError}"/>
+                      </Border>
+
+                      <StackPanel Spacing="4" IsVisible="{Binding IsActRunning}">
+                          <TextBlock Classes="hint" Text="{Binding ActStep}"/>
+                          <ProgressBar Minimum="0" Maximum="100" Value="{Binding ActProgress, Mode=OneWay}" Height="4" MinHeight="4"/>
+                      </StackPanel>
+
+                      <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right">
+                          <StackPanel Orientation="Horizontal" Spacing="8" IsVisible="{Binding !ActDone}">
+                              <Button Classes="ghost" Content="Cancel" Command="{Binding CloseActCommand}" IsEnabled="{Binding !IsActRunning}"/>
+                              <Button Classes="primary" Content="{Binding ActButton}" Command="{Binding RunActCommand}"
+                                      IsEnabled="{Binding CanRunAct}" IsVisible="{Binding !ActIsDanger}"/>
+                              <Button Classes="danger" Content="{Binding ActButton}" Command="{Binding RunActCommand}"
+                                      IsEnabled="{Binding CanRunAct}" IsVisible="{Binding ActIsDanger}"/>
+                          </StackPanel>
+                          <Button Classes="primary" Content="Close" Command="{Binding CloseActCommand}" MinWidth="88"
+                                  IsVisible="{Binding ActDone}"/>
+                      </StackPanel>
+                  </StackPanel>
+              </Border>
+          </ScrollViewer>
           </DataTemplate></ctl:Deferred>
       </Border>
     </Panel>

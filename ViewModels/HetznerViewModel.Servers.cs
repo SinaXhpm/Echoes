@@ -12,9 +12,12 @@ namespace Echoes.ViewModels;
 
 /// <summary>
 /// Servers: the project's server list, the selected server's details (addresses with copy, reverse DNS, networks,
-/// traffic, protection, labels, firewalls) and its power actions. Power on, shutdown and reboot run at once (shutdown
-/// and reboot are ACPI requests the OS may ignore); power off and reset cut the power and ask first. A running action
-/// shows its progress until Hetzner says it ended, then the server is read again.
+/// floating IPs, traffic, protection, backups, ISO, labels, firewalls) and its power actions. Power on, shutdown and
+/// reboot run at once (shutdown and reboot are ACPI requests the OS may ignore); power off and reset cut the power and
+/// ask first. A running action shows its progress until Hetzner says it ended, then the server is read again.
+///
+/// Everything else the server can be asked to do (rescale, rescue, root password, rename, reverse DNS, protection,
+/// backups, ISO, snapshot, rebuild, delete) is in .ServerActions, which shares one form for all of them.
 /// </summary>
 public partial class HetznerViewModel
 {
@@ -104,6 +107,7 @@ public partial class HetznerViewModel
             }
             finally { _replacingServers = false; }
             if (SelectedServer?.Id != keep) ServerDetailOpen = false;
+            LinkFloatingIps();   // either list can load first
             ServerCountText = Servers.Count == 1 ? "1 server" : $"{Servers.Count} servers";
             ShowServersEmpty = Servers.Count == 0;
             ServersEmptyText = "This project has no servers yet. Create one in the Hetzner Console; it shows up here.";
@@ -163,14 +167,18 @@ public partial class HetznerViewModel
         if (s.Ipv4.Length > 0) ServerFields.Add(new HzField("IPv4", s.Ipv4 + (s.Ipv4Blocked ? "  (blocked)" : string.Empty)));
         if (s.Ipv4Ptr.Length > 0) ServerFields.Add(new HzField("Reverse DNS", s.Ipv4Ptr));
         if (s.Ipv6.Length > 0) ServerFields.Add(new HzField("IPv6", s.Ipv6));
-        foreach (var ptr in s.Ipv6Ptrs) ServerFields.Add(new HzField("Reverse DNS", ptr));
+        foreach (var ptr in s.Ipv6Ptrs) ServerFields.Add(new HzField("Reverse DNS", ptr.Text));
         foreach (var net in s.PrivateNets) ServerFields.Add(new HzField("Private", net));
+        foreach (var fip in FloatingIps.Where(f => f.ServerId == s.Id))
+            ServerFields.Add(new HzField("Floating IP", fip.Ip));
         ServerFields.Add(new HzField("Type", $"{s.TypeName} · {s.TypeText}", mono: false, copy: false));
         ServerFields.Add(new HzField("Location", s.LocationCode.Length > 0 ? $"{s.Location} ({s.LocationCode})" : s.Location, mono: false, copy: false));
         ServerFields.Add(new HzField("Image", s.ImageText, mono: false, copy: false));
         ServerFields.Add(new HzField("Traffic", s.TrafficText, mono: false, copy: false));
         string prot = s.ProtectDelete && s.ProtectRebuild ? "delete, rebuild" : s.ProtectDelete ? "delete" : s.ProtectRebuild ? "rebuild" : "none";
         ServerFields.Add(new HzField("Protection", prot, mono: false, copy: false));
+        ServerFields.Add(new HzField("Backups", s.HasBackups ? $"daily, {s.BackupWindow} UTC" : "off", mono: false, copy: false));
+        if (s.HasIso) ServerFields.Add(new HzField("ISO", s.Iso, mono: false, copy: false));
         if (s.Firewalls.Count > 0)
             ServerFields.Add(new HzField("Firewalls", string.Join(", ", s.Firewalls.Select(f =>
                 (_firewallNames.TryGetValue(f.Id, out var n) ? n : "firewall " + f.Id.ToString(CultureInfo.InvariantCulture))
@@ -260,10 +268,10 @@ public partial class HetznerViewModel
     {
         if (SelectedServer is not { } server || Api() is not { } api) return;
         if (command is not ("poweron" or "shutdown" or "reboot" or "poweroff" or "reset")) return;
-        if (IsPowerRunning)
+        if (IsPowerRunning || IsActRunning)
         {
             // one action at a time (the confirmed power off / reset included): say so rather than do nothing
-            SetError($"{PowerWord(command)} {server.Name} wasn't started: another power action is still running. Wait for it to finish, then try again.");
+            SetError($"{PowerWord(command)} {server.Name} wasn't started: another action is still running. Wait for it to finish, then try again.");
             return;
         }
         var (ct, gen) = Session();

@@ -42,6 +42,36 @@ public partial class HzProject : ObservableObject
     public override string ToString() => Name;
 }
 
+/// <summary>One reverse-DNS entry: the address and the name it answers with.</summary>
+public sealed record HzPtr(string Ip, string Name)
+{
+    public string Text => Name.Length > 0 ? $"{Ip} → {Name}" : Ip;
+}
+
+/// <summary>
+/// One choice in an action's picker (a server type, an ISO, an image, a location, a server, an SSH key). Everything the
+/// action form offers goes through this one type, so the overlay needs a single list template.
+/// <paramref name="Value"/> is what the request sends; the texts are for the screen only.
+/// </summary>
+public sealed record HzOption(string Value, string Label, string Detail = "")
+{
+    public bool HasDetail => Detail.Length > 0;
+    public override string ToString() => Label;
+}
+
+/// <summary>One choice that is ticked rather than picked (the SSH keys a rescue system lets in).</summary>
+public partial class HzPick : ObservableObject
+{
+    public HzPick(HzOption option) => Option = option;
+
+    public HzOption Option { get; }
+    public string Label => Option.Label;
+    public string Detail => Option.Detail;
+    public bool HasDetail => Option.HasDetail;
+
+    [ObservableProperty] private bool _isChosen;
+}
+
 /// <summary>A label and a value in a details list, copied with its button.</summary>
 public sealed class HzField
 {
@@ -71,6 +101,10 @@ public partial class HzServer : ObservableObject
     public string TypeName { get; init; } = string.Empty;
     /// <summary>"2 vCPU · 4 GB · 40 GB".</summary>
     public string TypeText { get; init; } = string.Empty;
+    /// <summary>The type's name as the API spells it ("cx22"), for a rescale.</summary>
+    public string TypeKey { get; init; } = string.Empty;
+    /// <summary>"x86" or "arm": a rescale, a rebuild and an ISO must match it.</summary>
+    public string Architecture { get; init; } = string.Empty;
     public string Location { get; init; } = string.Empty;
     public string LocationCode { get; init; } = string.Empty;
     public string Ipv4 { get; init; } = string.Empty;
@@ -78,7 +112,11 @@ public partial class HzServer : ObservableObject
     public bool Ipv4Blocked { get; init; }
     /// <summary>The server's IPv6 network ("2001:db8:1::/64").</summary>
     public string Ipv6 { get; init; } = string.Empty;
-    public IReadOnlyList<string> Ipv6Ptrs { get; init; } = Array.Empty<string>();
+    public IReadOnlyList<HzPtr> Ipv6Ptrs { get; init; } = Array.Empty<HzPtr>();
+    /// <summary>When Hetzner takes the daily backups ("22-02"), "" when backups are off.</summary>
+    public string BackupWindow { get; init; } = string.Empty;
+    /// <summary>The ISO in the virtual drive, "" when none.</summary>
+    public string Iso { get; init; } = string.Empty;
     public string Image { get; init; } = string.Empty;
     public IReadOnlyList<string> PrivateNets { get; init; } = Array.Empty<string>();
     public long? Outgoing { get; init; }
@@ -114,25 +152,28 @@ public partial class HzServer : ObservableObject
     public string Ipv4Text => Ipv4.Length > 0 ? Ipv4 : "no IPv4";
     public string Ipv6Text => Ipv6.Length > 0 ? Ipv6 : "no IPv6";
     public string ImageText => Image.Length > 0 ? Image : "no image";
+    public bool HasBackups => BackupWindow.Length > 0;
+    public bool HasIso => Iso.Length > 0;
+    public bool IsArm => Architecture == "arm";
 
-    /// <summary>The address other tools get (Ping, SSH, WHOIS): the IPv4, else the IPv6 network's ::1 (the address
-    /// Hetzner's images give the server by default).</summary>
-    public string HostAddress
+    /// <summary>The server's own IPv6 address (the /64's ::1, which Hetzner's images configure), "" when it has none.</summary>
+    public string Ipv6Host
     {
         get
         {
-            if (Ipv4.Length > 0) return Ipv4;
             int slash = Ipv6.IndexOf('/');
             string net = slash > 0 ? Ipv6[..slash] : Ipv6;
-            if (System.Net.IPAddress.TryParse(net, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
-            {
-                byte[] b = ip.GetAddressBytes();
-                b[15] |= 1;
-                return new System.Net.IPAddress(b).ToString();
-            }
-            return string.Empty;
+            if (!System.Net.IPAddress.TryParse(net, out var ip)
+                || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return string.Empty;
+            byte[] b = ip.GetAddressBytes();
+            b[15] |= 1;
+            return new System.Net.IPAddress(b).ToString();
         }
     }
+
+    /// <summary>The address other tools get (Ping, SSH, WHOIS): the IPv4, else the IPv6 network's ::1 (the address
+    /// Hetzner's images give the server by default).</summary>
+    public string HostAddress => Ipv4.Length > 0 ? Ipv4 : Ipv6Host;
 
     public bool HasHost => HostAddress.Length > 0;
 
@@ -154,12 +195,12 @@ public partial class HzServer : ObservableObject
         string imageText = Clip(CfJson.Str(image?["description"]), 80);
         if (imageText.Length == 0) imageText = Clip(CfJson.Str(image?["name"]), 80);
 
-        var ptr6 = new List<string>();
+        var ptr6 = new List<HzPtr>();
         if (net?["ipv6"]?["dns_ptr"] is JsonArray ptrs)
             foreach (var p in ptrs.Take(20))
             {
                 string ip = Clip(CfJson.Str(p?["ip"]), 60), name = Clip(CfJson.Str(p?["dns_ptr"]), 253);
-                if (ip.Length > 0 || name.Length > 0) ptr6.Add($"{ip} → {name}");
+                if (ip.Length > 0 || name.Length > 0) ptr6.Add(new HzPtr(ip, name));
             }
 
         var priv = new List<string>();
@@ -197,6 +238,8 @@ public partial class HzServer : ObservableObject
             Status = Clip(CfJson.Str(o["status"]), 20),
             TypeName = Clip(CfJson.Str(type?["name"]), 30).ToUpperInvariant(),
             TypeText = string.Join(" · ", parts),
+            TypeKey = HetznerApi.IsResourceName(CfJson.Str(type?["name"])) ? CfJson.Str(type?["name"]) : string.Empty,
+            Architecture = CfJson.Str(type?["architecture"]) is "arm" or "x86" ? CfJson.Str(type?["architecture"]) : string.Empty,
             Location = location,
             LocationCode = Clip(CfJson.Str(loc?["name"]), 20),
             Ipv4 = IpOnly(CfJson.Str(net?["ipv4"]?["ip"])),
@@ -204,6 +247,8 @@ public partial class HzServer : ObservableObject
             Ipv4Blocked = CfJson.Bool(net?["ipv4"]?["blocked"]),
             Ipv6 = Clip(CfJson.Str(net?["ipv6"]?["ip"]), 60),
             Ipv6Ptrs = ptr6,
+            BackupWindow = Clip(CfJson.Str(o["backup_window"]), 20),
+            Iso = Clip(CfJson.Str(o["iso"]?["description"]).Length > 0 ? CfJson.Str(o["iso"]?["description"]) : CfJson.Str(o["iso"]?["name"]), 80),
             Image = imageText,
             PrivateNets = priv,
             Outgoing = CfJson.Long(o["outgoing_traffic"]),
@@ -593,6 +638,109 @@ public partial class HzRrset : ObservableObject
             FullName = HetznerApi.FullName(name, zoneName),
             ZoneTtl = zoneTtl,
             Unreadable = unreadable,
+        };
+    }
+}
+
+/// <summary>
+/// One floating IP: an address of the project rather than of a server, so it can be moved between servers (a failover
+/// address). IPv4 is a single address, IPv6 a /64. Built from the API's object, every string clipped.
+/// </summary>
+public partial class HzFloatingIp : ObservableObject
+{
+    public long Id { get; init; }
+    public string Name { get; init; } = string.Empty;
+    public string Description { get; init; } = string.Empty;
+    /// <summary>The address: "203.0.113.4" (IPv4) or "2001:db8::/64" (IPv6).</summary>
+    public string Ip { get; init; } = string.Empty;
+    /// <summary>"ipv4" or "ipv6".</summary>
+    public string Type { get; init; } = "ipv4";
+    /// <summary>The server it is routed to, null when it is parked.</summary>
+    public long? ServerId { get; init; }
+    public string HomeLocation { get; init; } = string.Empty;
+    public string HomeLocationCode { get; init; } = string.Empty;
+    /// <summary>Hetzner blocked the address (abuse).</summary>
+    public bool Blocked { get; init; }
+    public bool ProtectDelete { get; init; }
+    public IReadOnlyList<HzPtr> Ptrs { get; init; } = Array.Empty<HzPtr>();
+    public IReadOnlyList<string> Labels { get; init; } = Array.Empty<string>();
+    public string Created { get; init; } = string.Empty;
+
+    /// <summary>The name of the server it is routed to, looked up in the server list (which may load after it).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(AssignedText))]
+    private string _serverName = string.Empty;
+
+    public bool IsAssigned => ServerId is long id && HetznerApi.IsId(id);
+    public bool IsIpv6 => Type == "ipv6";
+    public string TypeText => IsIpv6 ? "IPv6" : "IPv4";
+    public string DisplayName => Name.Length > 0 ? Name : Ip;
+    public string AssignedText => !IsAssigned
+        ? "not assigned"
+        : ServerName.Length > 0 ? ServerName : "server " + (ServerId ?? 0).ToString(CultureInfo.InvariantCulture);
+    public string MetaText => HomeLocation.Length > 0 ? $"{TypeText} · {HomeLocation}" : TypeText;
+
+    /// <summary>The address a reverse-DNS entry is set on by default: the IPv4 itself, or the /64's ::1.</summary>
+    public string FirstAddress
+    {
+        get
+        {
+            int slash = Ip.IndexOf('/');
+            string bare = slash > 0 ? Ip[..slash] : Ip;
+            if (!IsIpv6) return bare;
+            if (!System.Net.IPAddress.TryParse(bare, out var ip)
+                || ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return string.Empty;
+            byte[] b = ip.GetAddressBytes();
+            b[15] |= 1;
+            return new System.Net.IPAddress(b).ToString();
+        }
+    }
+
+    public static HzFloatingIp? From(JsonNode? n)
+    {
+        if (n is not JsonObject o || CfJson.Long(o["id"]) is not long id || !HetznerApi.IsId(id)) return null;
+        string type = CfJson.Str(o["type"]);
+        if (type is not ("ipv4" or "ipv6")) return null;
+        var loc = o["home_location"];
+        string city = HetznerApi.Clip(CfJson.Str(loc?["city"]), 60), country = HetznerApi.Clip(CfJson.Str(loc?["country"]), 8);
+
+        var ptrs = new List<HzPtr>();
+        if (o["dns_ptr"] is JsonArray pa)
+            foreach (var p in pa.Take(20))
+            {
+                string pip = HetznerApi.Clip(CfJson.Str(p?["ip"]), 60), pname = HetznerApi.Clip(CfJson.Str(p?["dns_ptr"]), 253);
+                if (pip.Length > 0) ptrs.Add(new HzPtr(pip, pname));
+            }
+
+        var labels = new List<string>();
+        if (o["labels"] is JsonObject lo)
+            foreach (var kv in lo.Take(30))
+            {
+                string v = HetznerApi.Clip(CfJson.Str(kv.Value), 80);
+                labels.Add(v.Length > 0 ? $"{HetznerApi.Clip(kv.Key, 80)}={v}" : HetznerApi.Clip(kv.Key, 80));
+            }
+
+        string created = CfJson.Str(o["created"]);
+        created = DateTimeOffset.TryParse(created, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var c)
+            ? c.ToLocalTime().ToString("MMM d, yyyy", CultureInfo.InvariantCulture)
+            : string.Empty;
+
+        long? server = CfJson.Long(o["server"]);
+        return new HzFloatingIp
+        {
+            Id = id,
+            Name = HetznerApi.Clip(CfJson.Str(o["name"]), 80),
+            Description = HetznerApi.Clip(CfJson.Str(o["description"]), 160),
+            Ip = HetznerApi.Clip(CfJson.Str(o["ip"]), 60),
+            Type = type,
+            ServerId = server is long s && HetznerApi.IsId(s) ? s : null,
+            HomeLocation = city.Length > 0 && country.Length > 0 ? $"{city}, {country}" : city.Length > 0 ? city : HetznerApi.Clip(CfJson.Str(loc?["name"]), 40),
+            HomeLocationCode = HetznerApi.Clip(CfJson.Str(loc?["name"]), 20),
+            Blocked = CfJson.Bool(o["blocked"]),
+            ProtectDelete = CfJson.Bool(o["protection"]?["delete"]),
+            Ptrs = ptrs,
+            Labels = labels,
+            Created = created,
         };
     }
 }

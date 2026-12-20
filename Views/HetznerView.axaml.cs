@@ -13,7 +13,7 @@ namespace Echoes.Views;
 
 /// <summary>
 /// The Hetzner Cloud tool. Code here is only what the view-model can't do itself: the file pickers of the zone file
-/// export and import, and the taps that open a server's details or a record set on a phone.
+/// export and import, and the taps that open a server's or a floating IP's details, or a record set, on a phone.
 /// </summary>
 public partial class HetznerView : UserControl
 {
@@ -44,6 +44,18 @@ public partial class HetznerView : UserControl
             if (v is ListBoxItem { DataContext: HzServer })
             {
                 vm.OpenServerDetails();
+                return;
+            }
+    }
+
+    // ---------- floating IPs: the same tap, the same page swap ----------
+    private void OnFloatingIpTapped(object? sender, TappedEventArgs e)
+    {
+        if (!IsNarrow || DataContext is not HetznerViewModel vm) return;
+        for (var v = e.Source as Avalonia.Visual; v != null && !ReferenceEquals(v, sender); v = v.GetVisualParent())
+            if (v is ListBoxItem { DataContext: HzFloatingIp })
+            {
+                vm.OpenFloatingIpDetails();
                 return;
             }
     }

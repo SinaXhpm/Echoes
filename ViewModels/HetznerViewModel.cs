@@ -13,13 +13,15 @@ namespace Echoes.ViewModels;
 
 /// <summary>
 /// Hetzner Cloud: projects (a name, an API token and an optional proxy each, stored sealed with the per-install key so
-/// dynamic DNS runs in the background with nothing to unlock), the project's servers (status, addresses, power), its
-/// firewalls (rules, edited and saved as a whole) and its DNS (zones and record sets, zone files, dynamic DNS).
+/// dynamic DNS runs in the background with nothing to unlock), the project's servers (status, addresses, power and
+/// every other setting Hetzner offers), its firewalls (rules, edited and saved as a whole), its DNS (zones and record
+/// sets, zone files, dynamic DNS) and its floating IPs.
 ///
 /// Split by area: this file = the selected project, the API client, tabs and the status line; .Projects = the project
-/// form and the store; .Servers = the server list, details and power actions; .Firewalls = rules, the rule editor and
-/// the save preview; .Dns = zones, record sets and zone files; .Ddns = dynamic DNS jobs of this tool; .Models = the bound
-/// item classes.
+/// form and the store; .Servers = the server list, details and power actions; .ServerActions = the shared action form
+/// (rescale, rescue, root password, rename, reverse DNS, protection, backups, ISO, snapshot, rebuild, delete);
+/// .FloatingIps = the floating IP list, details and actions; .Firewalls = rules, the rule editor and the save preview;
+/// .Dns = zones, record sets and zone files; .Ddns = dynamic DNS jobs of this tool; .Models = the bound item classes.
 /// </summary>
 public partial class HetznerViewModel : ObservableObject
 {
@@ -50,10 +52,10 @@ public partial class HetznerViewModel : ObservableObject
     [NotifyPropertyChangedFor(nameof(EmptyTitle), nameof(EmptyText))]
     private string _connectProblem = string.Empty;
 
-    /// <summary>0 Servers · 1 Firewalls · 2 DNS. Each loads on its first open per project.</summary>
+    /// <summary>0 Servers · 1 Firewalls · 2 DNS · 3 Floating IPs. Each loads on its first open per project.</summary>
     [ObservableProperty] private int _selectedTabIndex;
 
-    public const int TabServers = 0, TabFirewalls = 1, TabDns = 2;
+    public const int TabServers = 0, TabFirewalls = 1, TabDns = 2, TabFloatingIps = 3;
 
     public bool HasProjects => Projects.Count > 0;
     public bool HasProject => SelectedProject != null;
@@ -67,7 +69,7 @@ public partial class HetznerViewModel : ObservableObject
         : "Not connected";
 
     public string EmptyText => !HasProjects
-        ? "In the Hetzner Console open your project, then Security → API tokens → Generate API token. Choose Read & Write to manage servers, firewalls and DNS here (Read only lets you look). Copy the token: Hetzner shows it once."
+        ? "In the Hetzner Console open your project, then Security → API tokens → Generate API token. Choose Read & Write to manage servers, floating IPs, firewalls and DNS here (Read only lets you look). Copy the token: Hetzner shows it once."
         : IsConnecting ? "Loading this project's servers."
         : ConnectProblem == "auth" ? "The token may be mistyped or deleted. Edit the project and paste a new one."
         : ConnectProblem == "other" ? "Check your connection or set a proxy (Edit), then try again. Details below."
@@ -84,7 +86,7 @@ public partial class HetznerViewModel : ObservableObject
     public HetznerViewModel(IToolLinks? links = null)
     {
         _links = links;
-        _selectedTabIndex = Math.Clamp(ProfileService.Instance.GetInt("hetzner.tab", TabServers), TabServers, TabDns);
+        _selectedTabIndex = Math.Clamp(ProfileService.Instance.GetInt("hetzner.tab", TabServers), TabServers, TabFloatingIps);
         Projects.CollectionChanged += (_, _) =>
         {
             OnPropertyChanged(nameof(HasProjects));
@@ -130,9 +132,12 @@ public partial class HetznerViewModel : ObservableObject
         IsConnected = false;
         IsConnecting = false;
         ConnectProblem = string.Empty;
+        ResetAct();
+        _optionCache.Clear();
         ClearServers();
         ClearFirewalls();
         ClearDns();
+        ClearFloatingIps();
     }
 
     // (token, generation) for one piece of work; Stale() after an await says the project changed meanwhile
@@ -183,6 +188,7 @@ public partial class HetznerViewModel : ObservableObject
         {
             case TabFirewalls when !FirewallsLoaded: await LoadFirewallsAsync(); break;
             case TabDns when !ZonesLoaded: await LoadZonesAsync(keepZoneId: null); break;
+            case TabFloatingIps when !FloatingIpsLoaded: await LoadFloatingIpsAsync(); break;
         }
     }
 
@@ -199,13 +205,14 @@ public partial class HetznerViewModel : ObservableObject
                 SetStatus("Save or discard your rule changes first: reloading would replace them.");
                 break;
             case TabFirewalls: await LoadFirewallsAsync(); break;
+            case TabFloatingIps: await LoadFloatingIpsAsync(); break;
             default: await LoadZonesAsync(keepZoneId: SelectedZone?.Id); break;
         }
     }
 
     /// <summary>A page over the tool is open (an editor, a preview, an import, dynamic DNS): the tool under it takes no
     /// input, so the keyboard can't reach, say, the zone list while the record set editor is open.</summary>
-    public bool IsOverlayOpen => IsRuleEditorOpen || IsRulePreviewOpen || IsRrsetEditorOpen || IsAddZoneOpen || IsImportOpen || IsDdnsOpen;
+    public bool IsOverlayOpen => IsRuleEditorOpen || IsRulePreviewOpen || IsRrsetEditorOpen || IsAddZoneOpen || IsImportOpen || IsDdnsOpen || IsActOpen;
 
     /// <summary>
     /// Start work without waiting for it (a load a selection starts). A failure it doesn't report itself still reaches

@@ -442,10 +442,12 @@ Manage your Cloudflare domains without opening the dashboard.
 
 ### Hetzner Cloud manager
 
-Look after your Hetzner Cloud servers, firewalls and DNS without opening the Console.
+Look after your Hetzner Cloud servers, floating IPs, firewalls and DNS without opening the Console.
 
-- **Servers:** every server of a project with its status, type (vCPU, memory, disk), location, IPv4, IPv6 and image. Open one for its addresses (copied with one click), reverse DNS, private networks, traffic used of the included amount, protection, labels, firewalls and rescue state, and hand its address to Ping, SSH or WHOIS.
+- **Servers:** every server of a project with its status, type (vCPU, memory, disk), location, IPv4, IPv6 and image. Open one for its addresses (copied with one click), reverse DNS, private networks, traffic used of the included amount, protection, labels, firewalls, backups, mounted ISO and rescue state, and hand its address to Ping, SSH or WHOIS.
 - **Power:** power on, shut down and reboot; power off and reset are hard actions and ask first. Echoes follows the action until Hetzner says it is done.
+- **Server settings:** rescale to another type (with or without growing the disk), the rescue system with your SSH keys, a new root password, rename, reverse DNS for each address, protection against deletion and rebuilds, daily backups, an install ISO, a snapshot of the disk, a rebuild from an image, and deleting the server. The ones that lose data ask you to type the server's name first. A password Hetzner gives back is shown once, in the form, and copied from there — never written to the status line, the log or disk.
+- **Floating IPs:** every address of a project with the server it points at, its home location and whether it is protected. Make one (IPv4 or IPv6, for a server or parked in a location), route it to another server or park it, set its reverse DNS, rename it, protect it against deletion, and delete it.
 - **Firewalls:** each firewall's rules (in or out, protocol, port, sources or destinations, description) and the servers it applies to. Add, edit or remove rules, then review the changes before they are saved; removing rules asks for a tick. "Add my IP" fills in this device's public address.
 - **DNS:** zones with their status and whether your registrar points to Hetzner (and if not, the name servers to set there), record sets with search and a type filter, adding and editing values and TTL, deleting (asks first), new zones, and zone files exported or imported (an import replaces the zone's records, so it asks first). This is the DNS of the Hetzner Cloud API, which replaced the old DNS Console API in 2026.
 - **Dynamic DNS (DDNS):** keep an A or AAAA record set on your public IP, in the background, as in the Cloudflare tool. A record set with several values is left alone.

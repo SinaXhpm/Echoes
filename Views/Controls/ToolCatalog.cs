@@ -141,10 +141,11 @@ public static class ToolCatalog
                 "SSL/TLS, security, speed and cache, rules",
                 "Traffic overview, and several accounts",
             }, "Cloudflare dashboard, ddclient"),
-        new("HETZNER", Web, "Hetzner", "Hetzner Cloud", "Servers, firewalls and DNS", "IcoHetzner", false, null,
+        new("HETZNER", Web, "Hetzner", "Hetzner Cloud", "Servers, floating IPs, firewalls and DNS", "IcoHetzner", false, null,
             new[]
             {
-                "Servers: status, addresses, traffic, and power on, reboot or shut down",
+                "Servers: status, addresses, traffic, power, and rescale, rescue, snapshot or rebuild",
+                "Floating IPs: move an address between servers, name it, protect it",
                 "Firewalls: see and edit the rules, add your own IP",
                 "DNS zones and records, zone files, and dynamic DNS",
                 "Several projects, their API tokens kept encrypted",

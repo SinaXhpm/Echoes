@@ -90,8 +90,8 @@ public sealed class HzActionResult
 
 /// <summary>
 /// A small Hetzner Cloud API client (https://api.hetzner.cloud/v1) for one project's API token and its optional proxy.
-/// Servers, firewalls and DNS (zones and record sets: the Cloud API took DNS over from the old DNS Console API, which
-/// was shut down in May 2026) all go through it.
+/// Servers and what they can be asked to do, floating IPs, firewalls and DNS (zones and record sets: the Cloud API took
+/// DNS over from the old DNS Console API, which was shut down in May 2026) all go through it.
 ///
 /// <para>Security: the token goes out as the Authorization header only, and nothing here logs or echoes it: every error
 /// text that reaches the UI is passed through <see cref="Redact"/>. Redirects are NOT followed (the header would go to
@@ -220,6 +220,40 @@ public sealed class HetznerApi : IDisposable
     public static string ServerPath(long id) => IsId(id) ? "/servers/" + Num(id) : throw new ArgumentException("Invalid server id.");
     public static string FirewallPath(long id) => IsId(id) ? "/firewalls/" + Num(id) : throw new ArgumentException("Invalid firewall id.");
     public static string ZonePath(long id) => IsId(id) ? "/zones/" + Num(id) : throw new ArgumentException("Invalid zone id.");
+    public static string FloatingIpPath(long id) => IsId(id) ? "/floating_ips/" + Num(id) : throw new ArgumentException("Invalid floating IP id.");
+
+    /// <summary>A server type's or an ISO's name as it goes into a request body: Hetzner's own names are short ASCII
+    /// (letters, digits, '-', '.', '_'), so anything else is the answer having been tampered with.</summary>
+    public static bool IsResourceName(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 64) return false;
+        foreach (char c in name)
+            if (!(char.IsAsciiLetterLower(c) || char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c is '-' or '.' or '_')) return false;
+        return true;
+    }
+
+    /// <summary>
+    /// A server name Hetzner accepts: a hostname of letters, digits, '-' and '.' labels, each 1-63 long and neither
+    /// starting nor ending in '-'. Up to 253 in all.
+    /// </summary>
+    public static bool IsServerName(string? name)
+    {
+        if (string.IsNullOrEmpty(name) || name.Length > 253) return false;
+        foreach (string label in name.Split('.'))
+        {
+            if (label.Length is 0 or > 63) return false;
+            if (label[0] == '-' || label[^1] == '-') return false;
+            foreach (char c in label)
+                if (!(char.IsAsciiLetterLower(c) || char.IsAsciiLetterUpper(c) || char.IsAsciiDigit(c) || c == '-')) return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// A reverse-DNS name (PTR): a fully qualified hostname. Same shape as <see cref="IsServerName"/> but it must have a
+    /// dot, since a PTR points at a name under a domain.
+    /// </summary>
+    public static bool IsPtrName(string? name) => IsServerName(name) && name!.Contains('.') && !name.EndsWith('.');
 
     /// <summary>/zones/{id}/rrsets/{name}/{TYPE}: the name and type are checked first (<see cref="IsRrName"/>,
     /// <see cref="IsRrType"/>).</summary>
@@ -230,9 +264,9 @@ public sealed class HetznerApi : IDisposable
         return ZonePath(zoneId) + "/rrsets/" + NameSegment(name) + "/" + type;
     }
 
-    /// <summary>Where a running action of this kind is polled ("servers", "firewalls" or "zones").</summary>
+    /// <summary>Where a running action of this kind is polled ("servers", "firewalls", "floating_ips" or "zones").</summary>
     public static string ActionPath(string resource, long actionId)
-        => resource is "servers" or "firewalls" or "zones" && IsId(actionId)
+        => resource is "servers" or "firewalls" or "floating_ips" or "zones" && IsId(actionId)
             ? "/" + resource + "/actions/" + Num(actionId)
             : throw new ArgumentException("Invalid action.");
 
@@ -439,7 +473,8 @@ public sealed class HetznerApi : IDisposable
     }
 
     /// <summary>
-    /// Wait for an action to end, polling it under <paramref name="resource"/> ("servers", "firewalls", "zones") and
+    /// Wait for an action to end, polling it under <paramref name="resource"/> ("servers", "firewalls", "floating_ips",
+    /// "zones") and
     /// reporting each state seen. Gives up after <paramref name="limit"/> (default 3 minutes) with
     /// <see cref="HzActionResult.StillRunning"/>. Only a cancellation of <paramref name="ct"/> throws.
     /// </summary>
