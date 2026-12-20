@@ -14,10 +14,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        // Windows / Linux: the title bar Avalonia draws its caption buttons in is as tall as MainView's top bar (44), and
-        // so are the buttons (CaptionButtonHeight, Styles/Tokens.axaml), in one row with About and the theme switch.
-        // macOS keeps its own title bar for the traffic lights.
-        if (!OperatingSystem.IsMacOS()) ExtendClientAreaTitleBarHeightHint = 44;
+        // Windows / Linux: the title bar Avalonia draws its caption buttons in is as tall as the top row of MainView's bar
+        // (44, 49 or 54 by the tab size), and so are the buttons (CaptionButtonHeight, which MainView sets), in one row
+        // with About. macOS keeps its own title bar for the traffic lights.
+        if (!OperatingSystem.IsMacOS()) ExtendClientAreaTitleBarHeightHint = MainView.BarHeight(MainViewModel.SavedTabSize());
         try { Icon = LoadIcon(); }
         catch (Exception ex) { Helpers.CrashLog.Write("Window.Icon", ex); }   // Avalonia's default icon, then
         // The UI lives in MainView (shared with the Android single-view head);

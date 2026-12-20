@@ -187,9 +187,8 @@
             <SolidColorBrush x:Key="Btn.QuietHover" Color="#202024"/>
             <SolidColorBrush x:Key="Btn.QuietPressed" Color="#27272A"/>
 
-            <!-- the theme switch shows where it leads: a sun in the dark theme -->
+            <!-- the phone drawer's theme switch shows where it leads: a sun in the dark theme -->
             <StreamGeometry x:Key="IcoThemeToggle">M12 8 A4 4 0 1 0 12 16 A4 4 0 1 0 12 8 Z M12 2.5 V4.5 M12 19.5 V21.5 M2.5 12 H4.5 M19.5 12 H21.5 M5.3 5.3 L6.7 6.7 M17.3 17.3 L18.7 18.7 M5.3 18.7 L6.7 17.3 M17.3 6.7 L18.7 5.3</StreamGeometry>
-            <x:String x:Key="Theme.ToggleTip">Switch to the light theme</x:String>
             <x:String x:Key="Theme.ToggleLabel">Light theme</x:String>
 
             <!-- ===== Fluent overrides (Fluent derives many of these with alpha; pinned to solid colors) ===== -->
@@ -486,9 +485,8 @@
             <SolidColorBrush x:Key="Btn.QuietHover" Color="#E1E1E5"/>
             <SolidColorBrush x:Key="Btn.QuietPressed" Color="#D6D6DB"/>
 
-            <!-- the theme switch shows where it leads: a moon in the light theme -->
+            <!-- the phone drawer's theme switch shows where it leads: a moon in the light theme -->
             <StreamGeometry x:Key="IcoThemeToggle">M20 14.5 A8.5 8.5 0 1 1 9.5 4 A6.8 6.8 0 0 0 20 14.5 Z</StreamGeometry>
-            <x:String x:Key="Theme.ToggleTip">Switch to the dark theme</x:String>
             <x:String x:Key="Theme.ToggleLabel">Dark theme</x:String>
 
             <!-- ===== Fluent overrides ===== -->

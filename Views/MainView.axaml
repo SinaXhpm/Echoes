@@ -1,4 +1,4 @@
-<UserControl xmlns="https://github.com/avaloniaui"
+﻿<UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Echoes.ViewModels"
              xmlns:views="using:Echoes.Views"
@@ -12,7 +12,9 @@
 		<!-- ===== Shell layout: [top bar] over [page]. The TabControl IS the shell: its strip is the top bar's row of tabs,
 		     its content host the page. Each tab is one tool instance (its content a lazily-filled host, see ToolViews in
 		     MainView.axaml.cs) or a new tab, which shows the launcher over the page area. The + button right after the tabs
-		     opens a new tab. The bar is 44 tall: the launcher's top margin matches it. ===== -->
+		     opens a new tab. The bar is 8 taller than a row of tabs (the caption buttons' row: 39, 49 or 54 by the tab
+		     size the About box sets), and a row taller for each further row of tabs; the launcher starts below it
+		     (MainView.FitLauncher). ===== -->
 		<Style Selector="TabControl#MainTabs">
 			<Setter Property="Padding" Value="16,12,16,12"/>
 			<Setter Property="Template">
@@ -23,45 +25,27 @@
 						     bar's empty parts fall through to the border and drag the window. The tabs stand on the bar's
 						     bottom edge: the chosen one, in the page's color, covers that edge's hairline and opens into the
 						     page below. -->
-						<Panel Grid.Row="0" Name="PART_TopBar" Height="44">
+						<Panel Grid.Row="0" Name="PART_TopBar">
 							<Border Background="{DynamicResource Bg.Sidebar}"
 									BorderBrush="{DynamicResource Border.Subtle}" BorderThickness="0,0,0,1"
 									chrome:WindowDecorationProperties.ElementRole="TitleBar"/>
 							<Grid ColumnDefinitions="Auto,*,Auto,Auto">
 								<!-- macOS draws the traffic lights at the start of the bar -->
 								<Border Grid.Column="0" Width="72" IsVisible="{Binding IsMac}"/>
-								<ctl:TabBarPanel Grid.Column="1" Margin="8,0,8,0" HorizontalAlignment="Left">
-									<!-- the row of tabs; while it is too full to show them all, a < and a > at its ends scroll it a
-									     barful at a time, each greyed where the row ends (MainView.FitTabList). They take no focus:
-									     the keyboard stays in the page, and Ctrl+Tab, Ctrl+1 … 9 and the list of tabs reach every tab. -->
-									<DockPanel>
-										<Button Name="PART_ScrollBack" DockPanel.Dock="Left" Classes="barBtn tabRowBtn tabScroll"
-												Margin="0,0,2,3" IsVisible="False" Focusable="False"
-												ToolTip.Tip="Show the tabs to the left" AutomationProperties.Name="Scroll the tabs left">
-											<Path Classes="ico" Data="M14.5 6 L8.5 12 L14.5 18"/>
-										</Button>
-										<Button Name="PART_ScrollForward" DockPanel.Dock="Right" Classes="barBtn tabRowBtn tabScroll"
-												Margin="2,0,0,3" IsVisible="False" Focusable="False"
-												ToolTip.Tip="Show the tabs to the right" AutomationProperties.Name="Scroll the tabs right">
-											<Path Classes="ico" Data="M9.5 6 L15.5 12 L9.5 18"/>
-										</Button>
-										<ItemsPresenter Name="PART_ItemsPresenter" ClipToBounds="True" VerticalAlignment="Bottom"
-														ItemsPanel="{TemplateBinding ItemsPanel}"/>
-									</DockPanel>
+								<!-- the tabs, on as many rows as they need (TabStripPanel: nothing scrolls, every tab shows), and the + right
+								     after the last one -->
+								<ctl:TabBarPanel Grid.Column="1" Margin="8,8,8,0" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+									<ItemsPresenter Name="PART_ItemsPresenter" ClipToBounds="True"
+													ItemsPanel="{TemplateBinding ItemsPanel}"/>
 									<Button Name="PART_NewTab" Classes="barBtn tabRowBtn" Margin="4,0,0,3"
 											ToolTip.Tip="New tab" AutomationProperties.Name="New tab">
 										<Path Classes="ico" Data="M12 5 L12 19 M5 12 L19 12"/>
 									</Button>
-									<!-- every tab by name, shown while the row is too full to show them all (MainView.ShowTabList) -->
-									<Button Name="PART_TabList" Classes="barBtn tabRowBtn" Margin="0,0,0,3" IsVisible="False"
-											ToolTip.Tip="All tabs" AutomationProperties.Name="All tabs">
-										<Path Classes="ico" Data="M6.5 9.5 L12 15 L17.5 9.5"/>
-									</Button>
 								</ctl:TabBarPanel>
-								<!-- the update pill, About and the theme switch; on Windows / Linux the last two are in one row
-								     with the caption buttons Avalonia draws after them (captionRow, below) -->
+								<!-- the update pill and About (the theme switch is in the About box); on Windows / Linux About is in
+								     one row with the caption buttons Avalonia draws after it (captionRow, below) -->
 								<StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" Margin="0,0,8,0"
-											VerticalAlignment="Center" Classes.captionRow="{Binding !IsMac}">
+											VerticalAlignment="Top" Classes.captionRow="{Binding !IsMac}">
 									<Button Classes="updatePill barPill" Command="{Binding OpenReleasesCommand}"
 											IsVisible="{Binding IsUpdateAvailable}"
 											ToolTip.Tip="{Binding LatestVersion, StringFormat='Version {0} is available — click to download'}">
@@ -72,16 +56,9 @@
 										</StackPanel>
 									</Button>
 									<Button Name="PART_About" Classes="barBtn" Command="{Binding OpenAboutCommand}"
-											ToolTip.Tip="{Binding CurrentVersion, StringFormat='About Echoes v{0}, updates'}"
-											AutomationProperties.Name="About Echoes">
+											ToolTip.Tip="{Binding CurrentVersion, StringFormat='Settings, updates and about Echoes v{0}'}"
+											AutomationProperties.Name="Settings and about Echoes">
 										<Path Classes="ico" Data="{StaticResource IcoAbout}"/>
-									</Button>
-									<!-- light / dark: the icon (a sun in the dark theme, a moon in the light one) and the tip are
-									     per-theme resources (Styles/Tokens.axaml), so the switch needs no state of its own -->
-									<Button Name="PART_ThemeToggle" Classes="barBtn"
-											Command="{Binding ToggleThemeCommand}" ToolTip.Tip="{DynamicResource Theme.ToggleTip}"
-											AutomationProperties.Name="Switch between the light and dark theme">
-										<Path Classes="ico" Data="{DynamicResource IcoThemeToggle}"/>
 									</Button>
 								</StackPanel>
 								<!-- Windows / Linux: Avalonia draws the caption buttons (minimize, maximize, close) at the end of the
@@ -102,31 +79,32 @@
 			</Setter>
 		</Style>
 
-		<!-- ===== A tab: [glyph] label [x], 36 high on the bar's bottom edge, rounded at the top. An idle tab is just its
+		<!-- ===== A tab: [glyph] label [x], a row's height (31, 41 or 46 by the tab size) on the bar's bottom edge, rounded at the top. An idle tab is just its
 		     glyph and label on the bar (a hairline under it continues the bar's edge); under the pointer it lifts off the
 		     bar. The chosen tab is the page's own color, framed by a hairline and open at the bottom into the page, with an
 		     accent line along its top and its glyph in the accent. The close cross shows on the chosen tab and under the
 		     pointer; its slot is always there, so tabs never change width on hover. Each tab is as wide as its label (up to
-		     200); when the row doesn't fit, tabs shrink down to 96 (the label then runs over the hidden cross's slot, so
-		     most names still read in full), then the row scrolls (TabStripPanel, its arrows at the ends) and a button
-		     after + lists every tab. While something runs in the tab, a dot takes the glyph's place, as Submarine marks
+		     its MaxWidth); when a row is full the next tab starts a new row (TabStripPanel), up to three rows, past which
+		     the tabs narrow (the label then runs over the hidden cross's slot). On a row above the last, the chosen tab is
+		     framed all round (:upper). A pinned tab is its glyph only (:pinned). While something runs in the tab, a dot
+		     takes the glyph's place, as Submarine marks
 		     its sessions (NavTabItem.State): green running, amber waiting, red down, blue finished while another tab was
 		     chosen. ===== -->
 		<Style Selector="TabItem.navtab">
 			<Setter Property="Foreground" Value="{DynamicResource Text.Secondary}"/>
-			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="FontSize" Value="13"/>
 			<Setter Property="FontWeight" Value="Medium"/>
 			<Setter Property="Margin" Value="0"/>
 			<Setter Property="Padding" Value="0"/>
 			<Setter Property="MinHeight" Value="0"/>
-			<Setter Property="MinWidth" Value="96"/>
-			<Setter Property="MaxWidth" Value="200"/>
+			<Setter Property="Height" Value="41"/>
+			<Setter Property="MaxWidth" Value="220"/>
 			<Setter Property="Template">
 				<ControlTemplate TargetType="ctl:NavTabItem">
-					<!-- 35 high and a pixel above the bar's bottom hairline, which shows through (also under the pointer); the
-					     chosen one 36 and over it. Every tab keeps a side border, unseen but on the chosen one, so no tab
-					     changes width when it is chosen. -->
-					<Border Name="PART_Pill" Height="35" Margin="0,0,0,1" CornerRadius="7,7,0,0" Padding="10,0,6,0"
+					<!-- the row's height less a pixel above the bar's bottom hairline, which shows through (also under the
+					     pointer); the chosen one the full height and over it. Every tab keeps a side border, unseen but on the
+					     chosen one, so no tab changes width when it is chosen. -->
+					<Border Name="PART_Pill" Margin="0,0,0,1" CornerRadius="7,7,0,0"
 							Background="Transparent" BorderBrush="Transparent" BorderThickness="1,1,1,0"
 							ToolTip.Tip="{TemplateBinding TipShown}">
 						<Panel>
@@ -135,10 +113,10 @@
 									Background="{DynamicResource Nav.Indicator}" IsVisible="False"/>
 							<!-- glyph (or the state dot), label, close: in a squeezed tab the label also takes the hidden cross's
 							     slot (TabRowPanel) -->
-							<ctl:TabRowPanel CloseSlot="18">
+							<ctl:TabRowPanel>
 								<!-- the glyph's 16 square, whichever of the two shows: the tab keeps its width when the dot
 								     comes or goes -->
-								<Panel Width="16" Height="16" VerticalAlignment="Center">
+								<Panel Name="PART_Glyph" VerticalAlignment="Center">
 									<Path Name="PART_Icon" Classes="ico" Data="{TemplateBinding Glyph}"/>
 									<Ellipse Name="PART_State" Classes="tabState"/>
 								</Panel>
@@ -170,8 +148,15 @@
 		<Style Selector="TabItem.navtab:selected /template/ Border#PART_Pill">
 			<Setter Property="Background" Value="{DynamicResource Bg.App}"/>
 			<Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
-			<Setter Property="Height" Value="36"/>
+		</Style>
+		<!-- on the last row the chosen tab covers the bar's bottom hairline and opens into the page; on a row above it is
+		     framed all round -->
+		<Style Selector="TabItem.navtab:selected:not(:upper) /template/ Border#PART_Pill">
 			<Setter Property="Margin" Value="0"/>
+		</Style>
+		<Style Selector="TabItem.navtab:upper /template/ Border#PART_Pill">
+			<Setter Property="CornerRadius" Value="7"/>
+			<Setter Property="BorderThickness" Value="1"/>
 		</Style>
 		<Style Selector="TabItem.navtab:selected /template/ Border#PART_Line">
 			<Setter Property="IsVisible" Value="True"/>
@@ -182,18 +167,181 @@
 		<Style Selector="TabItem.navtab:selected /template/ Button#PART_Close, TabItem.navtab:pointerover /template/ Button#PART_Close">
 			<Setter Property="IsVisible" Value="True"/>
 		</Style>
-		<!-- glyphs at 16px: the shared 24-unit icons drawn two thirds size, a thicker stroke keeping the line weight -->
+		<!-- glyphs: the shared 24-unit icons drawn smaller, a thicker stroke keeping the line weight: the bar's buttons at
+		     16px, a tab's at 18 (16 / 20 for the other sizes, below) -->
 		<Style Selector="TabItem.navtab /template/ Path#PART_Icon, Button.barBtn > Path.ico">
 			<Setter Property="RenderTransform" Value="scale(0.6667)"/>
 			<Setter Property="Margin" Value="-4"/>
 			<Setter Property="StrokeThickness" Value="2.3"/>
 			<Setter Property="Stroke" Value="{DynamicResource Text.Muted}"/>
 		</Style>
+		<Style Selector="TabItem.navtab /template/ Border#PART_Pill">
+			<Setter Property="Padding" Value="10,0,6,0"/>
+		</Style>
+		<Style Selector="TabItem.navtab /template/ ctl|TabRowPanel">
+			<Setter Property="CloseSlot" Value="18"/>
+		</Style>
+		<Style Selector="TabItem.navtab /template/ Panel#PART_Glyph">
+			<Setter Property="Width" Value="18"/>
+			<Setter Property="Height" Value="18"/>
+		</Style>
+		<Style Selector="TabItem.navtab /template/ Path#PART_Icon">
+			<Setter Property="RenderTransform" Value="scale(0.75)"/>
+			<Setter Property="Margin" Value="-3"/>
+			<Setter Property="StrokeThickness" Value="2.05"/>
+		</Style>
 		<Style Selector="TabItem.navtab:pointerover /template/ Path#PART_Icon">
 			<Setter Property="Stroke" Value="{DynamicResource Text.Secondary}"/>
 		</Style>
 		<Style Selector="TabItem.navtab:selected /template/ Path#PART_Icon">
 			<Setter Property="Stroke" Value="{DynamicResource Accent.Text}"/>
+		</Style>
+
+		<!-- Tool colors (ToolCatalog.Hue, the brushes in Styles/Tokens.axaml): every tool keeps one for ever, on its
+		     tab's glyph and on the line along the chosen tab's top edge, so a tab is found by its color before its name
+		     is read. After the styles above, so the color holds whether the tab is chosen or not; a new tab has no tool
+		     and stays grey. -->
+		<Style Selector="TabItem.navtab.hueBlue /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Blue}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueBlue:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Blue}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueSky /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Sky}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueSky:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Sky}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueCyan /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Cyan}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueCyan:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Cyan}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueTeal /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Teal}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueTeal:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Teal}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueGreen /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Green}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueGreen:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Green}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueLime /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Lime}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueLime:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Lime}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueAmber /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Amber}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueAmber:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Amber}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueOrange /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Orange}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueOrange:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Orange}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueRed /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Red}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueRed:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Red}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.huePink /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Pink}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.huePink:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Pink}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.huePurple /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Purple}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.huePurple:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Purple}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueIndigo /template/ Path#PART_Icon">
+			<Setter Property="Stroke" Value="{DynamicResource Hue.Indigo}"/>
+		</Style>
+		<Style Selector="TabItem.navtab.hueIndigo:selected /template/ Border#PART_Line">
+			<Setter Property="Background" Value="{DynamicResource Hue.Indigo}"/>
+		</Style>
+
+		<!-- Tab sizes (the About box: Compact, Normal, Large; MainView.ApplyTabSize puts the class on the tab control).
+		     Normal is the default above; Compact is smaller than the bar was before (31 a row). -->
+		<Style Selector="TabControl.tabsCompact TabItem.navtab">
+			<Setter Property="FontSize" Value="12"/>
+			<Setter Property="Height" Value="31"/>
+			<Setter Property="MaxWidth" Value="180"/>
+		</Style>
+		<Style Selector="TabControl.tabsCompact TabItem.navtab /template/ Panel#PART_Glyph">
+			<Setter Property="Width" Value="14"/>
+			<Setter Property="Height" Value="14"/>
+		</Style>
+		<Style Selector="TabControl.tabsCompact TabItem.navtab /template/ Path#PART_Icon">
+			<Setter Property="RenderTransform" Value="scale(0.5833)"/>
+			<Setter Property="Margin" Value="-5"/>
+			<Setter Property="StrokeThickness" Value="2.6"/>
+		</Style>
+		<Style Selector="TabControl.tabsCompact TabItem.navtab /template/ Border#PART_Pill">
+			<Setter Property="Padding" Value="8,0,4,0"/>
+		</Style>
+		<Style Selector="TabControl.tabsCompact TabItem.navtab /template/ ctl|TabRowPanel">
+			<Setter Property="CloseSlot" Value="16"/>
+		</Style>
+
+		<!-- the "One row" setting: the tabs narrow, down to their glyph, instead of starting a new row -->
+		<!-- Fluent keeps 2 below a top tab strip: the bar was 2 taller than the caption buttons, and the chosen tab stopped
+		     short of the bar's bottom edge instead of opening into the page (the same property match as Fluent's, so it
+		     ranks alike, and this one comes later) -->
+		<Style Selector="TabControl#MainTabs[TabStripPlacement=Top] /template/ ItemsPresenter#PART_ItemsPresenter">
+			<Setter Property="Margin" Value="0"/>
+		</Style>
+		<Style Selector="TabControl.oneRow ctl|TabStripPanel">
+			<Setter Property="MaxRows" Value="1"/>
+		</Style>
+		<!-- how narrow a tab gets before a new row comes (the row's, not the tab's own MinWidth, which made a narrowed tab
+		     spill over its neighbours) -->
+		<Style Selector="TabControl.tabsCompact ctl|TabStripPanel">
+			<Setter Property="TabMinWidth" Value="84"/>
+		</Style>
+		<Style Selector="TabControl.tabsLarge ctl|TabStripPanel">
+			<Setter Property="TabMinWidth" Value="112"/>
+		</Style>
+		<Style Selector="TabControl.tabsLarge TabItem.navtab">
+			<Setter Property="FontSize" Value="14"/>
+			<Setter Property="Height" Value="46"/>
+			<Setter Property="MaxWidth" Value="240"/>
+		</Style>
+		<Style Selector="TabControl.tabsLarge TabItem.navtab /template/ Panel#PART_Glyph">
+			<Setter Property="Width" Value="20"/>
+			<Setter Property="Height" Value="20"/>
+		</Style>
+		<Style Selector="TabControl.tabsLarge TabItem.navtab /template/ Path#PART_Icon">
+			<Setter Property="RenderTransform" Value="scale(0.8333)"/>
+			<Setter Property="Margin" Value="-2"/>
+			<Setter Property="StrokeThickness" Value="1.85"/>
+		</Style>
+
+		<!-- a pinned tab: its glyph only (its name in the tooltip), no close button, the same room on both sides -->
+		<Style Selector="TabItem.navtab:pinned /template/ TextBlock#PART_Label">
+			<Setter Property="IsVisible" Value="False"/>
+		</Style>
+		<Style Selector="TabItem.navtab:pinned /template/ Button#PART_Close">
+			<Setter Property="IsVisible" Value="False"/>
+		</Style>
+		<Style Selector="TabItem.navtab:pinned /template/ ctl|TabRowPanel">
+			<Setter Property="CloseSlot" Value="0"/>
+		</Style>
+		<Style Selector="TabItem.navtab:pinned /template/ Border#PART_Pill">
+			<Setter Property="Padding" Value="11,0"/>
 		</Style>
 
 		<!-- the state dot: 8px of solid color, centered where the glyph was. Hidden, with the glyph back, while nothing
@@ -252,8 +400,8 @@
 			<Setter Property="Stroke" Value="{DynamicResource Text.Primary}"/>
 		</Style>
 
-		<!-- the bar's square buttons: new tab, About, the theme switch; the row's arrows, + and the list of tabs sit level
-		     with the tabs (tabRowBtn, 30 high and centered on the chosen tab), the others in the middle of the bar -->
+		<!-- the bar's square buttons: new tab, About; the + sits level with the tabs (tabRowBtn, centered on the chosen
+		     tab, 30 / 34 / 38 high by the tab size), About in the caption buttons' row -->
 		<Style Selector="Button.barBtn">
 			<Setter Property="Width" Value="30"/>
 			<Setter Property="Height" Value="28"/>
@@ -267,8 +415,21 @@
 			<Setter Property="VerticalAlignment" Value="Center"/>
 		</Style>
 		<Style Selector="Button.barBtn.tabRowBtn">
-			<Setter Property="Height" Value="30"/>
+			<Setter Property="Height" Value="34"/>
 			<Setter Property="VerticalAlignment" Value="Bottom"/>
+		</Style>
+		<!-- by the tab size (after the styles they change: the later style wins) -->
+		<Style Selector="TabControl.tabsCompact /template/ Button.barBtn.tabRowBtn">
+			<Setter Property="Height" Value="26"/>
+			<Setter Property="Width" Value="26"/>
+		</Style>
+		<Style Selector="TabControl.tabsLarge /template/ Button.barBtn.tabRowBtn">
+			<Setter Property="Height" Value="38"/>
+			<Setter Property="Width" Value="34"/>
+		</Style>
+		<Style Selector="TabControl.tabsCompact Button.tabClose">
+			<Setter Property="Width" Value="16"/>
+			<Setter Property="Height" Value="16"/>
 		</Style>
 		<Style Selector="Button.barBtn:pointerover /template/ ContentPresenter#PART_ContentPresenter">
 			<Setter Property="Background" Value="{DynamicResource Tab.Hover}"/>
@@ -279,25 +440,8 @@
 		<Style Selector="Button.barBtn:pointerover > Path.ico">
 			<Setter Property="Stroke" Value="{DynamicResource Text.Primary}"/>
 		</Style>
-		<!-- the row's < and >: narrower, their chevrons brighter than the bar's other glyphs so they are seen; greyed, and
-		     inert, at the end the row has reached -->
-		<Style Selector="Button.barBtn.tabScroll">
-			<Setter Property="Width" Value="22"/>
-		</Style>
-		<Style Selector="Button.tabScroll > Path.ico">
-			<Setter Property="Stroke" Value="{DynamicResource Text.Secondary}"/>
-		</Style>
-		<Style Selector="Button.tabScroll:pointerover > Path.ico">
-			<Setter Property="Stroke" Value="{DynamicResource Text.Bright}"/>
-		</Style>
-		<Style Selector="Button.tabScroll:disabled /template/ ContentPresenter#PART_ContentPresenter">
-			<Setter Property="Background" Value="Transparent"/>
-		</Style>
-		<Style Selector="Button.tabScroll:disabled > Path.ico">
-			<Setter Property="Stroke" Value="{DynamicResource Text.Disabled}"/>
-		</Style>
-		<!-- Windows / Linux: About and the theme switch are caption buttons as well, in one row with the minimize, maximize
-		     and close buttons Avalonia draws after them: the bar's full height, the same width, square, 2 apart as those are
+		<!-- Windows / Linux: About is a caption button as well, in one row with the minimize, maximize and close buttons
+		     Avalonia draws after it: the bar's full height, the same width, square, 2 apart as those are
 		     (and 2 from them, MainView.FitCaptionSpace), the same hover, press and glyph colors (the CaptionButton* keys,
 		     Styles/Tokens.axaml) -->
 		<Style Selector="StackPanel.captionRow">

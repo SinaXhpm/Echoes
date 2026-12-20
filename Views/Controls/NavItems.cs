@@ -8,6 +8,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Presenters;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
@@ -53,6 +54,9 @@ public class NavTabItem : TabItem
         Store = tool is null ? null : store ?? ToolStore.Main;
         Tag = tool?.Tag;
         Classes.Add("navtab");
+        // the tool's own colour, kept for ever (ToolCatalog.Hue): "hueTeal" picks the styles in MainView.axaml. A new
+        // tab has no tool and stays grey.
+        if (tool is not null) Classes.Add("hue" + ToolCatalog.Hue(tool.Tag));
         if (tool is not null) Content = new Decorator();
     }
 
@@ -181,6 +185,29 @@ public class NavTabItem : TabItem
     /// <summary>When the tab was last the chosen one (relative to the others).</summary>
     public long LastUsed { get; set; }
 
+    /// <summary>Pinned: first in the bar, its glyph only, no close button (:pinned); a middle click and "Close other
+    /// tabs" leave it. The shell keeps the pinned tabs together at the start.</summary>
+    public bool IsPinned
+    {
+        get => _pinned;
+        set
+        {
+            if (_pinned == value) return;
+            _pinned = value;
+            PseudoClasses.Set(":pinned", value);
+            InvalidateMeasure();
+        }
+    }
+
+    private bool _pinned;
+
+    /// <summary>The name the user gave the tab (Rename); null: the tool's own label.</summary>
+    public string? CustomName { get; set; }
+
+    // Set by the row: a tab on a row above the last one (:upper). Chosen, it is framed all round instead of opening into
+    // the page, which is below the last row.
+    internal void SetUpperRow(bool upper) => PseudoClasses.Set(":upper", upper);
+
     /// <summary>The shell's watch on <see cref="Store"/> for the tab's label, removed when the tab closes.</summary>
     public Action<string>? SubjectWatch { get; set; }
 
@@ -219,11 +246,11 @@ public class NavTabItem : TabItem
         RaiseEvent(new RoutedEventArgs(CloseRequestedEvent, this));
     }
 
-    // A middle click closes a tab, as in a browser.
+    // A middle click closes a tab, as in a browser; not a pinned one (the menu's Close does).
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        if (e.InitialPressMouseButton == MouseButton.Middle)
+        if (e.InitialPressMouseButton == MouseButton.Middle && !IsPinned)
         {
             e.Handled = true;
             RaiseEvent(new RoutedEventArgs(CloseRequestedEvent, this));
@@ -246,18 +273,143 @@ public class ShellTabControl : TabControl
 }
 
 /// <summary>
-/// The top bar's row of tabs, in their order, each at its natural width so its label shows in full. When they don't fit,
-/// the widest give way first (labels trimming to an ellipsis), down to each tab's MinWidth; past that the row scrolls
-/// (the mouse wheel over it, or the arrows at its ends, <see cref="ScrollPage"/>; the chosen tab is kept in view,
-/// <see cref="Reveal"/>). No tab is ever closed for room.
-/// A tab can be dragged along the row to another place (<see cref="Reordered"/>).
+/// Where each tab of the bar goes: in order, left to right, on a new row when the next one doesn't fit, each at its
+/// natural width (its label in full, up to its MaxWidth). Up to <see cref="MaxRows"/> rows; past that the tabs narrow,
+/// the widest first (the largest common width cap at which they fit), down to each one's MinWidth and then down to
+/// <see cref="Floor"/>; only then does a further row come. A pinned tab keeps its width (its glyph only). No tab is ever
+/// hidden or scrolled out of view.
+/// </summary>
+internal static class TabWrap
+{
+    public const int MaxRows = 3;
+
+    /// <summary>The narrowest a tab gets when even its MinWidth leaves too many rows: its glyph and a few letters.</summary>
+    public const double Floor = 56;
+
+    /// <summary>The narrowest on a single row (the "One row" setting): its glyph only.</summary>
+    public const double IconFloor = 40;
+
+    public readonly record struct Slot(int Row, double X, double Width);
+
+    /// <param name="natural">Each tab's width with its label in full.</param>
+    /// <param name="min">Each tab's MinWidth.</param>
+    /// <param name="fixedWidth">A tab that keeps its natural width (a pinned one).</param>
+    /// <param name="room">The width of a row (not a positive number: no limit, one row).</param>
+    /// <param name="spacing">Between two tabs on a row.</param>
+    /// <param name="maxRows">How many rows before the tabs narrow.</param>
+    /// <param name="floor">The narrowest a tab gets before a further row comes.</param>
+    public static Slot[] Layout(IReadOnlyList<double> natural, IReadOnlyList<double> min, IReadOnlyList<bool> fixedWidth,
+                                double room, double spacing, int maxRows = MaxRows, double floor = Floor)
+    {
+        maxRows = Math.Max(1, maxRows);
+        int n = natural.Count;
+        var slots = new Slot[n];
+        if (n == 0) return slots;
+        if (!(room > 0)) room = double.PositiveInfinity;
+        var widths = new double[n];
+        Widths(natural, min, fixedWidth, double.PositiveInfinity, keepMin: true, room, floor, widths);
+        if (Wrap(widths, room, spacing, null) <= maxRows)
+        {
+            Wrap(widths, room, spacing, slots);
+            return slots;
+        }
+        double widest = 0;
+        for (int i = 0; i < n; i++)
+            if (!fixedWidth[i]) widest = Math.Max(widest, Math.Min(natural[i], room));
+        foreach (bool keepMin in new[] { true, false })
+        {
+            double low = keepMin ? Narrowest(min, fixedWidth, floor) : floor;
+            Widths(natural, min, fixedWidth, low, keepMin, room, floor, widths);
+            if (Wrap(widths, room, spacing, null) > maxRows) continue;   // not even this narrow: the next stage
+            // fewer rows as the cap goes down: the largest cap that fits, to half a pixel
+            double fits = low, fails = Math.Max(low, widest);
+            while (fails - fits > 0.5)
+            {
+                double cap = (fits + fails) / 2;
+                Widths(natural, min, fixedWidth, cap, keepMin, room, floor, widths);
+                if (Wrap(widths, room, spacing, null) <= maxRows) fits = cap;
+                else fails = cap;
+            }
+            Widths(natural, min, fixedWidth, fits, keepMin, room, floor, widths);
+            Wrap(widths, room, spacing, slots);
+            return slots;
+        }
+        // too many tabs for maxRows rows even at the floor: that narrow, on as many rows as they take (none is hidden)
+        Widths(natural, min, fixedWidth, floor, keepMin: false, room, floor, widths);
+        Wrap(widths, room, spacing, slots);
+        return slots;
+    }
+
+    /// <summary>Left to right, a new row when the next tab doesn't fit (alone on its row a tab always goes). Fills
+    /// <paramref name="into"/> when given; the number of rows.</summary>
+    public static int Wrap(double[] widths, double room, double spacing, Slot[]? into)
+    {
+        int row = 0;
+        double end = 0;
+        for (int i = 0; i < widths.Length; i++)
+        {
+            double x = i == 0 ? 0 : end + spacing;
+            // half a pixel of slack: a row that fits exactly still fits after layout rounding
+            if (i > 0 && x + widths[i] > room + 0.5)
+            {
+                row++;
+                x = 0;
+            }
+            if (into is not null) into[i] = new Slot(row, x, widths[i]);
+            end = x + widths[i];
+        }
+        return row + 1;
+    }
+
+    private static double Narrowest(IReadOnlyList<double> min, IReadOnlyList<bool> fixedWidth, double floor)
+    {
+        double low = double.PositiveInfinity;
+        for (int i = 0; i < min.Count; i++)
+            if (!fixedWidth[i]) low = Math.Min(low, min[i]);
+        return double.IsInfinity(low) ? floor : low;
+    }
+
+    // Each tab's width under a cap: a narrower tab keeps its own; none below its MinWidth (keepMin) or else the floor,
+    // and none wider than a row.
+    private static void Widths(IReadOnlyList<double> natural, IReadOnlyList<double> min, IReadOnlyList<bool> fixedWidth,
+                               double cap, bool keepMin, double room, double floor, double[] into)
+    {
+        for (int i = 0; i < natural.Count; i++)
+        {
+            double lowest = keepMin ? min[i] : Math.Min(min[i], floor);
+            double w = fixedWidth[i] ? natural[i] : Math.Max(lowest, Math.Min(natural[i], cap));
+            into[i] = Math.Min(w, room);
+        }
+    }
+}
+
+/// <summary>
+/// The top bar's tabs, in their order, on as many rows as they need (<see cref="TabWrap"/>): every tab shows and nothing
+/// scrolls. A tab can be dragged to another place, onto another row too (<see cref="Reordered"/>).
 /// </summary>
 public sealed class TabStripPanel : Panel
 {
     public static readonly StyledProperty<double> SpacingProperty =
         AvaloniaProperty.Register<TabStripPanel, double>(nameof(Spacing));
 
-    static TabStripPanel() => AffectsMeasure<TabStripPanel>(SpacingProperty);
+    public static readonly StyledProperty<double> RowSpacingProperty =
+        AvaloniaProperty.Register<TabStripPanel, double>(nameof(RowSpacing), 4);
+
+    public static readonly StyledProperty<int> MaxRowsProperty =
+        AvaloniaProperty.Register<TabStripPanel, int>(nameof(MaxRows), TabWrap.MaxRows);
+
+    public static readonly StyledProperty<double> TabMinWidthProperty =
+        AvaloniaProperty.Register<TabStripPanel, double>(nameof(TabMinWidth), 104);
+
+    static TabStripPanel() => AffectsMeasure<TabStripPanel>(SpacingProperty, RowSpacingProperty, MaxRowsProperty, TabMinWidthProperty);
+
+    /// <summary>How narrow a tab gets before a new row comes (by the tab size). It is the row's, not the tab's own
+    /// MinWidth: a tab narrowed past it (one row, or very many tabs) is laid out at the width it got, its label trimmed,
+    /// where a MinWidth of its own made it spill over its neighbours.</summary>
+    public double TabMinWidth { get => GetValue(TabMinWidthProperty); set => SetValue(TabMinWidthProperty, value); }
+
+    /// <summary>Rows before the tabs narrow: 3, or 1 for the "One row" setting (the tabs narrow down to their glyph).</summary>
+    public int MaxRows { get => GetValue(MaxRowsProperty); set => SetValue(MaxRowsProperty, value); }
 
     public TabStripPanel()
     {
@@ -268,201 +420,111 @@ public sealed class TabStripPanel : Panel
         AddHandler(PointerReleasedEvent, OnTabReleased, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
+    /// <summary>Between two tabs on a row.</summary>
     public double Spacing { get => GetValue(SpacingProperty); set => SetValue(SpacingProperty, value); }
 
-    private readonly List<(Control Child, double Width)> _row = new();
-    private readonly List<double> _lefts = new();   // each tab's left edge as last arranged, parallel to _row
-    private double _extent, _viewport, _offset;
-    private Control? _reveal;
-    private Control? _kept;   // the tab last revealed: kept in view when the bar's width changes
-    private bool _overflowing, _canBack, _canForward;
+    /// <summary>Between two rows.</summary>
+    public double RowSpacing { get => GetValue(RowSpacingProperty); set => SetValue(RowSpacingProperty, value); }
 
-    /// <summary>The row is wider than the bar: some tabs are scrolled out of view.</summary>
-    public bool IsOverflowing => _overflowing;
+    private readonly List<Control> _tabs = new();   // the tabs showing, in order, parallel to _slots
+    private TabWrap.Slot[] _slots = Array.Empty<TabWrap.Slot>();
+    private double _rowHeight, _room = double.PositiveInfinity;
+    private int _rows;
 
-    /// <summary>Tabs are out of view before the first one showing (the arrow at the row's start goes to them).</summary>
-    public bool CanScrollBack => _canBack;
+    /// <summary>How many rows the tabs take.</summary>
+    public int RowCount => _rows;
 
-    /// <summary>Tabs are out of view after the last one showing (the arrow at the row's end goes to them).</summary>
-    public bool CanScrollForward => _canForward;
+    /// <summary>One row's height (a tab's).</summary>
+    public double RowHeight => _rowHeight;
 
-    /// <summary>Raised (after the layout pass that changed them) when <see cref="IsOverflowing"/>,
-    /// <see cref="CanScrollBack"/> or <see cref="CanScrollForward"/> change.</summary>
-    public event EventHandler? ScrollChanged;
+    /// <summary>Where the last tab ends, on the last row: the + goes right after it (<see cref="TabBarPanel"/>).</summary>
+    public double LastRowEnd => _slots.Length == 0 ? 0 : _slots[^1].X + _slots[^1].Width;
+
+    /// <summary>The last row's top.</summary>
+    public double LastRowTop => RowTop(_rows - 1);
+
+    private double RowTop(int row) => Math.Max(0, row) * (_rowHeight + RowSpacing);
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        _row.Clear();
+        _tabs.Clear();
         double height = 0;
         foreach (var child in Children)
         {
             if (!child.IsVisible) continue;
             child.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-            _row.Add((child, child.DesiredSize.Width));
+            _tabs.Add(child);
             height = Math.Max(height, child.DesiredSize.Height);
         }
-        _extent = 0;
-        if (_row.Count == 0) return default;
-
-        double gaps = Spacing * (_row.Count - 1);
-        double total = gaps;
-        foreach (var (_, w) in _row) total += w;
-        if (!double.IsInfinity(availableSize.Width) && total > availableSize.Width)
+        _rowHeight = height;
+        _room = availableSize.Width;
+        int n = _tabs.Count;
+        if (n == 0)
         {
-            // Water-filling: the largest width cap at which the row fits; tabs narrower than it keep their width, none goes
-            // below its MinWidth (then the row is wider than the bar, and scrolls).
-            double room = Math.Max(0, availableSize.Width - gaps);
-            var widths = new List<double>(_row.Count);
-            foreach (var (_, w) in _row) widths.Add(w);
-            widths.Sort();
-            double cap = 0, used = 0;
-            for (int i = 0; i < widths.Count; i++)
-            {
-                double share = (room - used) / (widths.Count - i);
-                if (widths[i] <= share) { used += widths[i]; continue; }
-                cap = share;
-                break;
-            }
-            total = gaps;
-            for (int i = 0; i < _row.Count; i++)
-            {
-                var (child, w) = _row[i];
-                double fitted = Math.Max(child.MinWidth, Math.Min(w, cap));
-                if (fitted < w) child.Measure(new Size(fitted, availableSize.Height));
-                _row[i] = (child, fitted);
-                total += fitted;
-            }
+            _slots = Array.Empty<TabWrap.Slot>();
+            _rows = 0;
+            return default;
         }
-        _extent = total;
-        return new Size(double.IsInfinity(availableSize.Width) ? total : Math.Min(total, availableSize.Width), height);
+        var natural = new double[n];
+        var min = new double[n];
+        var fixedWidth = new bool[n];
+        for (int i = 0; i < n; i++)
+        {
+            natural[i] = _tabs[i].DesiredSize.Width;
+            min[i] = Math.Max(_tabs[i].MinWidth, TabMinWidth);
+            fixedWidth[i] = _tabs[i] is NavTabItem { IsPinned: true };
+        }
+        int maxRows = Math.Max(1, MaxRows);
+        _slots = TabWrap.Layout(natural, min, fixedWidth, availableSize.Width, Spacing, maxRows,
+                                maxRows == 1 ? TabWrap.IconFloor : TabWrap.Floor);
+        double width = 0;
+        for (int i = 0; i < n; i++)
+        {
+            // a narrowed tab trims its label to the width it got
+            if (_slots[i].Width < natural[i] - 0.5) _tabs[i].Measure(new Size(_slots[i].Width, availableSize.Height));
+            width = Math.Max(width, _slots[i].X + _slots[i].Width);
+        }
+        _rows = _slots[^1].Row + 1;
+        // The + after the last tab (TabBarPanel) moves with it. A change inside a row that leaves this row's size as it
+        // was (a tab added to the last row, the chosen one showing its close button) doesn't lay the bar out again by
+        // itself, and the + stayed behind, under a tab.
+        if (LastRowEnd != _lastEnd || LastRowTop != _lastTop)
+        {
+            _lastEnd = LastRowEnd;
+            _lastTop = LastRowTop;
+            this.FindAncestorOfType<TabBarPanel>()?.InvalidateMeasure();
+        }
+        return new Size(width, _rows * _rowHeight + (_rows - 1) * RowSpacing);
     }
+
+    private double _lastEnd = double.NaN, _lastTop = double.NaN;
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        // The bar's width changed (the window was resized, the list-of-tabs button came or went beside the row): the tab
-        // last revealed, the chosen one, stays in view. A wheel scroll changes no width, so it is left where it was put.
-        if (_reveal is null && _kept is not null && Math.Abs(finalSize.Width - _viewport) > 0.5) _reveal = _kept;
-        _viewport = finalSize.Width;
-        double max = Math.Max(0, _extent - _viewport);
-        if (_reveal is { } target)
+        for (int i = 0; i < _tabs.Count && i < _slots.Length; i++)
         {
-            double x0 = 0;
-            foreach (var (child, w) in _row)
-            {
-                if (ReferenceEquals(child, target))
-                {
-                    if (x0 < _offset) _offset = x0;
-                    else if (x0 + w > _offset + _viewport) _offset = x0 + w - _viewport;
-                    break;
-                }
-                x0 += w + Spacing;
-            }
-            _reveal = null;
-        }
-        _offset = Math.Clamp(_offset, 0, max);
-
-        double x = -_offset;
-        _lefts.Clear();
-        foreach (var (child, w) in _row)
-        {
-            _lefts.Add(x);
-            child.Arrange(new Rect(x, 0, w, finalSize.Height));
-            x += w + Spacing;
+            var slot = _slots[i];
+            _tabs[i].Arrange(new Rect(slot.X, RowTop(slot.Row), slot.Width, _rowHeight));
+            if (_tabs[i] is NavTabItem tab) tab.SetUpperRow(slot.Row < _rows - 1);
         }
         foreach (var child in Children)
             if (!child.IsVisible) child.Arrange(default);
-        if (_dragging) ShowDrag();   // the row was laid out again under a drag (the window resized): the same drag on the new places
-
-        // half a pixel of slack: a row that fits exactly doesn't count (layout rounding)
-        bool overflowing = max > 0.5, back = _offset > 0.5, forward = _offset < max - 0.5;
-        if (overflowing != _overflowing || back != _canBack || forward != _canForward)
-        {
-            _overflowing = overflowing;
-            _canBack = back;
-            _canForward = forward;
-            // posted: the listener shows or hides buttons beside the row, which must not happen inside this pass
-            Dispatcher.UIThread.Post(() => ScrollChanged?.Invoke(this, EventArgs.Empty));
-        }
+        if (_dragging) ShowDrag();   // laid out again under a drag (the window resized): the same drag on the new places
         return finalSize;
     }
 
-    /// <summary>Scrolls the row (when it is wider than the bar) so that this tab shows whole.</summary>
-    public void Reveal(Control child)
-    {
-        StopGlide();
-        _reveal = child;
-        _kept = child;
-        InvalidateArrange();
-    }
-
-    // ---- the arrows at the row's ends ----
-
-    /// <summary>Scrolls about a bar's width of tabs back (-1) or forward (1), stopping where a tab starts so the first one
-    /// showing is whole (at the very end, the last one ends with the row). The row glides there.</summary>
-    public void ScrollPage(int way)
-    {
-        double max = Math.Max(0, _extent - _viewport);
-        if (max <= 0 || _row.Count == 0 || _dragging || way == 0) return;
-        // a click while the row still glides goes on from where it is heading
-        double from = _glide?.IsEnabled == true ? _glideTo : _offset;
-        double target = Math.Clamp(from + Math.Sign(way) * Math.Max(120, _viewport * 0.7), 0, max);
-        if (target > 0 && target < max)
-        {
-            var starts = new List<double>(_row.Count);
-            double x = 0;
-            foreach (var (_, w) in _row)
-            {
-                starts.Add(x);
-                x += w + Spacing;
-            }
-            int at = starts.FindLastIndex(start => start <= target);   // the tab under the target (the first starts at 0)
-            double snapped = starts[at];
-            // a tab wider than the step: on to the next one, so every click moves
-            if (way > 0 && snapped <= from + 0.5) snapped = at + 1 < starts.Count ? starts[at + 1] : max;
-            else if (way < 0 && snapped >= from - 0.5) snapped = at > 0 ? starts[at - 1] : 0;
-            target = Math.Clamp(snapped, 0, max);
-        }
-        if (Math.Abs(target - _offset) < 0.5) return;
-        _glideFrom = _offset;
-        _glideTo = target;
-        _glideStart = Stopwatch.GetTimestamp();
-        if (_glide is null)
-        {
-            _glide = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(15) };
-            _glide.Tick += (_, _) => GlideStep();
-        }
-        _glide.Start();
-    }
-
-    // The glide: quick at first, easing into place; the timer runs only while the row moves.
-    private DispatcherTimer? _glide;
-    private double _glideFrom, _glideTo;
-    private long _glideStart;
-    private const double GlideMs = 160;
-
-    private void GlideStep()
-    {
-        double t = Math.Min(1, Stopwatch.GetElapsedTime(_glideStart).TotalMilliseconds / GlideMs);
-        double eased = 1 - (1 - t) * (1 - t) * (1 - t);
-        _offset = _glideFrom + (_glideTo - _glideFrom) * eased;
-        if (t >= 1) _glide!.Stop();
-        InvalidateArrange();
-    }
-
-    // the wheel, a drag or a tab being revealed takes over from a glide
-    private void StopGlide() => _glide?.Stop();
-
-    // ---- dragging a tab to another place in the row ----
+    // ---- dragging a tab to another place ----
 
     /// <summary>A tab was dragged to another place: the tab, and the index among the row's children it goes to. The row
-    /// only shows the drag; the shell moves the tab.</summary>
+    /// only shows the drag; the shell moves the tab (keeping the pinned ones first).</summary>
     public event Action<Control, int>? Reordered;
 
     private const double DragStart = 6;   // how far the pointer goes on a pressed tab before it is a drag and not a click
     private Control? _pressed;            // the tab the pointer went down on
     private bool _dragging;
-    private double _pressX, _dragBy;
-    private int _dropAt = -1;             // where in the row the dragged tab would land
+    private Point _pressAt;
+    private Vector _dragBy;
+    private int _dropAt = -1;             // the place in the order the dragged tab would take
 
     private void OnTabPressed(object? sender, PointerPressedEventArgs e)
     {
@@ -476,7 +538,7 @@ public sealed class TabStripPanel : Panel
             if (v is Control c && ReferenceEquals(c.GetVisualParent(), this)) tab = c;
         }
         _pressed = tab;
-        _pressX = e.GetPosition(this).X;
+        _pressAt = e.GetPosition(this);
     }
 
     private void OnTabMoved(object? sender, PointerEventArgs e)
@@ -489,15 +551,14 @@ public sealed class TabStripPanel : Panel
             else _pressed = null;
             return;
         }
-        double by = e.GetPosition(this).X - _pressX;
+        var by = e.GetPosition(this) - _pressAt;
         if (!_dragging)
         {
-            if (Math.Abs(by) < DragStart || _row.Count < 2) return;
+            if (Math.Abs(by.X) + Math.Abs(by.Y) < DragStart || _tabs.Count < 2) return;
             // The tab keeps the pointer till it is let go, wherever it goes: its moves and its release still come up
             // through the row, and the tab itself sees the release (its pressed look ends there).
             e.Pointer.Capture(_pressed);
             _pressed.PointerCaptureLost += OnDragCaptureLost;
-            StopGlide();
             _dragging = true;
             if (_pressed is TabItem tab) tab.IsSelected = true;   // a finger's press chooses a tab only when it lifts
             _pressed.ZIndex = 1;   // drawn over the tabs it passes
@@ -530,165 +591,130 @@ public sealed class TabStripPanel : Panel
     // back where it was.
     private void OnDragCaptureLost(object? sender, PointerCaptureLostEventArgs e) => EndDrag(commit: false);
 
-    // The dragged tab follows the pointer, inside the bar and the row; the tabs it has passed the middle of step aside by
-    // its width. What shows is the row as it will be when the tab is let go. Render transforms only: the layout, and the
-    // order of the tabs, stay as they are until then.
+    // The dragged tab follows the pointer, inside the tabs' area. Where it would land: on the row under its middle, before
+    // the first other tab whose middle is past its own (pinned tabs stay before the others). The other tabs show the
+    // order it would make: the rows laid out again in that order, each tab moved there. Render transforms only: the
+    // layout, and the order of the tabs, stay as they are until it is let go.
     private void ShowDrag()
     {
-        int from = _pressed is null ? -1 : _row.FindIndex(r => ReferenceEquals(r.Child, _pressed));
-        if (from < 0 || _lefts.Count != _row.Count)
+        int from = _pressed is null ? -1 : _tabs.IndexOf(_pressed);
+        int n = _tabs.Count;
+        if (from < 0 || _slots.Length != n || _rows == 0)
         {
             _dropAt = -1;
             return;
         }
-        double width = _row[from].Width, home = _lefts[from];
-        double lowest = Math.Max(0, _lefts[0]);
-        double highest = Math.Min(_viewport, _lefts[^1] + _row[^1].Width) - width;
-        double wanted = home + _dragBy;
-        double left = highest < lowest ? home : Math.Clamp(wanted, lowest, highest);
-        double right = left + width;
-        // held against an end of the bar with more of the row beyond it: the row scrolls under the tab
-        double max = Math.Max(0, _extent - _viewport);
-        ScrollUnderDrag(wanted < lowest - 1 && _offset > 0.5 ? -1 : wanted > highest + 1 && _offset < max - 0.5 ? 1 : 0);
+        var home = new Point(_slots[from].X, RowTop(_slots[from].Row));
+        double width = _slots[from].Width;
+        double maxX = Math.Max(0, Bounds.Width - width), maxY = Math.Max(0, Bounds.Height - _rowHeight);
+        var at = new Point(Math.Clamp(home.X + _dragBy.X, 0, maxX), Math.Clamp(home.Y + _dragBy.Y, 0, maxY));
+        double midX = at.X + width / 2, midY = at.Y + _rowHeight / 2;
+        int row = Math.Clamp((int)(midY / (_rowHeight + RowSpacing)), 0, _rows - 1);
 
-        int to = from;
-        for (int i = 0; i < from; i++)
-            if (left < _lefts[i] + _row[i].Width / 2) { to = i; break; }
-        if (to == from)
-            for (int i = _row.Count - 1; i > from; i--)
-                if (right > _lefts[i] + _row[i].Width / 2) { to = i; break; }
-        _dropAt = to;
-
-        double step = width + Spacing;
-        for (int i = 0; i < _row.Count; i++)
+        int to = -1, lastInRow = -1, k = 0;   // k: the index among the other tabs
+        for (int i = 0; i < n; i++)
         {
-            double shift = i == from ? left - home
-                : i >= to && i < from ? step
-                : i > from && i <= to ? -step
-                : 0;
-            Shift(_row[i].Child, shift);
-        }
-    }
-
-    // While a dragged tab is held at an end of a row that goes on beyond it, the row scrolls that way in small steps, so
-    // the tab can be taken to a place that was out of view. The timer runs only then.
-    private DispatcherTimer? _edgeTimer;
-    private int _edgeWay;
-
-    private void ScrollUnderDrag(int way)
-    {
-        _edgeWay = way;
-        if (way == 0)
-        {
-            _edgeTimer?.Stop();
-            return;
-        }
-        if (_edgeTimer is null)
-        {
-            _edgeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
-            _edgeTimer.Tick += (_, _) =>
+            if (i == from) continue;
+            var slot = _slots[i];
+            if (slot.Row == row)
             {
-                double before = _offset;
-                _offset = Math.Clamp(_offset + _edgeWay * 8, 0, Math.Max(0, _extent - _viewport));
-                double moved = _offset - before;
-                if (!_dragging || moved == 0)
-                {
-                    _edgeTimer!.Stop();
-                    return;
-                }
-                // the row went by under the pointer: the tab's own place moved with it, the tab stays in the hand
-                _pressX -= moved;
-                _dragBy += moved;
-                InvalidateArrange();
-            };
+                if (to < 0 && midX < slot.X + slot.Width / 2) to = k;
+                lastInRow = k;
+            }
+            else if (slot.Row > row && to < 0 && lastInRow < 0) to = k;   // its row has no other tab: before the next row's first
+            k++;
         }
-        _edgeTimer.Start();
+        if (to < 0) to = lastInRow >= 0 ? lastInRow + 1 : k;
+        int pinned = 0;
+        foreach (var t in _tabs)
+            if (t is NavTabItem { IsPinned: true }) pinned++;
+        to = _pressed is NavTabItem { IsPinned: true } ? Math.Min(to, Math.Max(0, pinned - 1)) : Math.Max(to, pinned);
+        _dropAt = Math.Clamp(to, 0, n - 1);
+
+        var order = new List<int>(n);
+        for (int i = 0; i < n; i++)
+            if (i != from) order.Add(i);
+        order.Insert(_dropAt, from);
+        var widths = new double[n];
+        for (int j = 0; j < n; j++) widths[j] = _slots[order[j]].Width;
+        var places = new TabWrap.Slot[n];
+        TabWrap.Wrap(widths, _room > 0 ? _room : double.PositiveInfinity, Spacing, places);
+        for (int j = 0; j < n; j++)
+        {
+            int i = order[j];
+            if (i == from) continue;
+            Shift(_tabs[i], new Vector(places[j].X - _slots[i].X, RowTop(places[j].Row) - RowTop(_slots[i].Row)));
+        }
+        Shift(_tabs[from], at - home);
     }
 
-    private static void Shift(Control child, double by)
+    private static void Shift(Control child, Vector by)
     {
-        if (by == 0) child.RenderTransform = null;
-        else if (child.RenderTransform is TranslateTransform move) move.X = by;
-        else child.RenderTransform = new TranslateTransform(by, 0);
+        if (by == default) child.RenderTransform = null;
+        else if (child.RenderTransform is TranslateTransform move)
+        {
+            move.X = by.X;
+            move.Y = by.Y;
+        }
+        else child.RenderTransform = new TranslateTransform(by.X, by.Y);
     }
 
     private void EndDrag(bool commit)
     {
         var tab = _pressed;
         bool dragged = _dragging;
-        int from = tab is null ? -1 : _row.FindIndex(r => ReferenceEquals(r.Child, tab));
-        Control? target = dragged && _dropAt >= 0 && _dropAt < _row.Count ? _row[_dropAt].Child : null;
+        int from = tab is null ? -1 : _tabs.IndexOf(tab);
+        Control? target = dragged && _dropAt >= 0 && _dropAt < _tabs.Count ? _tabs[_dropAt] : null;
         _pressed = null;
         _dragging = false;
-        _dragBy = 0;
+        _dragBy = default;
         _dropAt = -1;
-        _edgeTimer?.Stop();
         if (!dragged || tab is null) return;
         tab.PointerCaptureLost -= OnDragCaptureLost;
         foreach (var child in Children)
         {
-            Shift(child, 0);
+            Shift(child, default);
             child.ClearValue(ToolTip.ServiceEnabledProperty);
         }
         tab.ZIndex = 0;
         if (commit && from >= 0 && target is not null && !ReferenceEquals(target, tab))
             Reordered?.Invoke(tab, Children.IndexOf(target));
     }
-
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
-    {
-        base.OnPointerWheelChanged(e);
-        if (_dragging) return;
-        double max = Math.Max(0, _extent - _viewport);
-        if (max <= 0) return;
-        StopGlide();
-        double delta = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X : e.Delta.Y;
-        _offset = Math.Clamp(_offset - delta * 48, 0, max);
-        InvalidateArrange();
-        e.Handled = true;
-    }
 }
 
 /// <summary>
-/// The top bar's tabs and the buttons right after them (+, and the list of all tabs while the row scrolls): the tabs get
-/// whatever room the buttons leave (the first child, the tab row, shrinks and scrolls inside it), and the buttons sit
-/// after the last tab, not at the far end of the bar.
+/// The top bar's tabs and the + after them: the tabs get the bar's width less the +'s on every row (so the + always fits
+/// after the last tab), and the + sits right after the last tab, on the last row. The tabs stand on the bar's bottom
+/// edge.
 /// </summary>
 public sealed class TabBarPanel : Panel
 {
     protected override Size MeasureOverride(Size availableSize)
     {
         if (Children.Count < 2) return base.MeasureOverride(availableSize);
-        Control strip = Children[0];
-        double buttons = 0, height = 0;
-        for (int i = 1; i < Children.Count; i++)
-        {
-            Children[i].Measure(availableSize);   // a hidden one measures as nothing
-            buttons += Children[i].DesiredSize.Width;
-            height = Math.Max(height, Children[i].DesiredSize.Height);
-        }
-        double room = double.IsInfinity(availableSize.Width) ? availableSize.Width
-            : Math.Max(0, availableSize.Width - buttons);
-        strip.Measure(new Size(room, availableSize.Height));
-        return new Size(strip.DesiredSize.Width + buttons, Math.Max(strip.DesiredSize.Height, height));
+        Control tabs = Children[0], plus = Children[1];
+        plus.Measure(availableSize);
+        double reserve = plus.DesiredSize.Width;
+        double room = double.IsInfinity(availableSize.Width) ? availableSize.Width : Math.Max(0, availableSize.Width - reserve);
+        tabs.Measure(new Size(room, availableSize.Height));
+        double end = (Strip?.LastRowEnd ?? tabs.DesiredSize.Width) + reserve;
+        return new Size(Math.Max(tabs.DesiredSize.Width, end), Math.Max(tabs.DesiredSize.Height, plus.DesiredSize.Height));
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
         if (Children.Count < 2) return base.ArrangeOverride(finalSize);
-        Control strip = Children[0];
-        double buttons = 0;
-        for (int i = 1; i < Children.Count; i++) buttons += Children[i].DesiredSize.Width;
-        double x = Math.Min(strip.DesiredSize.Width, Math.Max(0, finalSize.Width - buttons));
-        strip.Arrange(new Rect(0, 0, x, finalSize.Height));
-        for (int i = 1; i < Children.Count; i++)
-        {
-            double w = Children[i].DesiredSize.Width;
-            Children[i].Arrange(new Rect(x, 0, w, finalSize.Height));
-            x += w;
-        }
+        Control tabs = Children[0], plus = Children[1];
+        double top = Math.Max(0, finalSize.Height - tabs.DesiredSize.Height);
+        tabs.Arrange(new Rect(0, top, tabs.DesiredSize.Width, tabs.DesiredSize.Height));
+        var strip = Strip;
+        double rowHeight = strip is { RowHeight: > 0 } s ? s.RowHeight : tabs.DesiredSize.Height;
+        plus.Arrange(new Rect(strip?.LastRowEnd ?? tabs.DesiredSize.Width, top + (strip?.LastRowTop ?? 0),
+                              plus.DesiredSize.Width, rowHeight));
         return finalSize;
     }
+
+    private TabStripPanel? Strip => (Children[0] as ItemsPresenter)?.Panel as TabStripPanel;
 }
 
 /// <summary>

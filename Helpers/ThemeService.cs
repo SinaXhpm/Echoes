@@ -28,6 +28,28 @@ public static class ThemeService
         };
     }
 
+    /// <summary>What the user picked: 0 the system's setting (nothing picked yet), 1 light, 2 dark.</summary>
+    public static int Choice => ProfileService.Instance.GetSetting(Key) switch
+    {
+        "light" => 1,
+        "dark" => 2,
+        _ => 0,
+    };
+
+    /// <summary>Applies and remembers a choice (<see cref="Choice"/>); 0 follows the system again, live.</summary>
+    public static void Choose(int choice)
+    {
+        if (Application.Current is not { } app) return;
+        app.RequestedThemeVariant = choice switch
+        {
+            1 => ThemeVariant.Light,
+            2 => ThemeVariant.Dark,
+            _ => ThemeVariant.Default,
+        };
+        if (choice is 1 or 2) ProfileService.Instance.SetSetting(Key, choice == 1 ? "light" : "dark");
+        else ProfileService.Instance.Remove(Key);
+    }
+
     public static void Toggle()
     {
         if (Application.Current is not { } app) return;

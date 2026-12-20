@@ -46,8 +46,12 @@ public partial class MainView : UserControl
     /// apart, and 2 before them).</summary>
     public double CaptionSpace { get => GetValue(CaptionSpaceProperty); set => SetValue(CaptionSpaceProperty, value); }
 
-    // profile keys: the tabs in bar order ('|'-separated: tags hold spaces; see NavTabItem.SaveKey), and the chosen one's index
-    private const string TabsKey = "shell.tabs", TabKey = "shell.tab";
+    // profile keys: the tabs in bar order ('|'-separated: tags hold spaces; see NavTabItem.SaveKey), the chosen one's index,
+    // the pinned ones (their keys, '|'-separated) and the names given to tabs (a JSON object, key → name)
+    private const string TabsKey = "shell.tabs", TabKey = "shell.tab", PinnedKey = "shell.pinned", NamesKey = "shell.names";
+
+    // a name given to a tab: at most this long
+    private const int MaxTabName = 40;
 
     // Cmd on macOS, Ctrl elsewhere: new tab, close tab
     private static readonly KeyModifiers Command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
@@ -65,6 +69,8 @@ public partial class MainView : UserControl
     public MainView()
     {
         InitializeComponent();
+        ApplyTabSize(MainViewModel.SavedTabSize());
+        ApplyTabRows(MainViewModel.SavedTabRows());
         MainTabs.AddHandler(NavTabItem.CloseRequestedEvent, (_, e) => { if (e.Source is NavTabItem tab) RequestClose(tab); });
         MainTabs.TemplateApplied += (_, e) =>
         {
@@ -73,22 +79,11 @@ public partial class MainView : UserControl
                 plus.Click += (_, _) => NewTab();
                 ToolTip.SetTip(plus, "New tab (" + (Command == KeyModifiers.Meta ? "⌘T" : "Ctrl+T") + ")");
             }
-            if (e.NameScope.Find<Button>("PART_TabList") is { } list)
+            if (e.NameScope.Find<Panel>("PART_TopBar") is { } bar)
             {
-                _tabList = list;
-                list.Click += (_, _) => ShowTabList(list);
+                _topBar = bar;
+                bar.SizeChanged += (_, _) => FitLauncher();
             }
-            if (e.NameScope.Find<Button>("PART_ScrollBack") is { } back)
-            {
-                _scrollBack = back;
-                back.Click += (_, _) => _strip?.ScrollPage(-1);
-            }
-            if (e.NameScope.Find<Button>("PART_ScrollForward") is { } forward)
-            {
-                _scrollForward = forward;
-                forward.Click += (_, _) => _strip?.ScrollPage(1);
-            }
-            FitTabList();
         };
         // (the shell's own keys are watched on the window: OnAttachedToVisualTree)
         // The search box: Enter, Escape and Down are its own before they are the text box's (Tunnel). The cards' arrow keys
@@ -104,11 +99,9 @@ public partial class MainView : UserControl
             if (_strip is null && MainTabs.ItemsPanelRoot is TabStripPanel strip)
             {
                 _strip = strip;
-                strip.ScrollChanged += (_, _) => FitTabList();
                 strip.Reordered += (dragged, at) => { if (dragged is NavTabItem tab) MoveTab(tab, at); };
-                FitTabList();
             }
-            RevealSelected();
+            ApplyTabSize(MainViewModel.SavedTabSize());   // the window's title bar too, now that there is one
             FitCaptionSpace();
             FocusSearch();
             if (DataContext is MainViewModel vm)
@@ -119,10 +112,10 @@ public partial class MainView : UserControl
     }
 
     // The caption buttons are drawn by Avalonia over the end of the bar, each marked with its role (as tall as the bar,
-    // in one row with About and the theme switch: MainWindow, the CaptionButton* keys). With no maximize (MainWindow),
+    // in one row with About: MainWindow, the CaptionButton* keys). With no maximize (MainWindow),
     // the full-screen one is only a greyed-out button, so it goes; the bar then keeps exactly the width the others take,
     // whatever the theme or scale, and 2 more, the gap the caption buttons have between them, so the row runs on evenly
-    // from the theme switch. None found (macOS's native traffic lights, a headless run): the defaults stay.
+    // from About. None found (macOS's native traffic lights, a headless run): the defaults stay.
     private void FitCaptionSpace()
     {
         if (TopLevel.GetTopLevel(this) is not Window window) return;
@@ -151,6 +144,46 @@ public partial class MainView : UserControl
         if (hid) Dispatcher.UIThread.Post(FitCaptionSpace, DispatcherPriority.Background);
     }
 
+    // ---- tab size ----
+
+    private Panel? _topBar;
+
+    /// <summary>The top row of the bar for a tab size (0 Compact, 1 Normal, 2 Large): a row of tabs (31, 41, 46) and 8
+    /// above it, the height of the caption buttons and of the window's title bar.</summary>
+    internal static double BarHeight(int size) => size switch { 0 => 39, 2 => 54, _ => 49 };
+
+    // The tab size the About box sets: the tab control's class (Compact or Large; Normal has none), and the caption
+    // buttons' row: their height (Fluent's CaptionButtonHeight) and the window's title bar, which Avalonia draws them in.
+    private void ApplyTabSize(int size)
+    {
+        MainTabs.Classes.Set("tabsCompact", size == 0);
+        MainTabs.Classes.Set("tabsLarge", size == 2);
+        double bar = BarHeight(size);
+        if (Application.Current is { } app
+            && !(app.Resources.TryGetValue("CaptionButtonHeight", out var held) && held is double h && h == bar))
+            app.Resources["CaptionButtonHeight"] = bar;
+        if (TopLevel.GetTopLevel(this) is Window window && !OperatingSystem.IsMacOS())
+            window.ExtendClientAreaTitleBarHeightHint = bar;
+        Dispatcher.UIThread.Post(FitCaptionSpace, DispatcherPriority.Background);
+    }
+
+    // One row (the tabs narrow as more open) or several (the default): the tab control's class, which sets the row's
+    // MaxRows.
+    private void ApplyTabRows(int rows) => MainTabs.Classes.Set("oneRow", rows == 0);
+
+    private void OnModelChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (_vm is not { } vm) return;
+        if (e.PropertyName == nameof(MainViewModel.TabSizeChoice)) ApplyTabSize(vm.TabSizeChoice);
+        else if (e.PropertyName == nameof(MainViewModel.TabRowsChoice)) ApplyTabRows(vm.TabRowsChoice);
+    }
+
+    // The launcher starts below the bar, however tall that is (the tab size, its rows of tabs).
+    private void FitLauncher()
+    {
+        if (_topBar is { Bounds.Height: > 0 } bar) Launcher.Margin = new Thickness(0, bar.Bounds.Height, 0, 0);
+    }
+
     private IEnumerable<NavTabItem> Tabs => MainTabs.Items.OfType<NavTabItem>();
 
     private NavTabItem? Current => MainTabs.SelectedItem as NavTabItem;
@@ -172,6 +205,7 @@ public partial class MainView : UserControl
             store.LastChanged += tab.SubjectWatch;
         }
         tab.ContextRequested += OnTabContextRequested;
+        tab.DoubleTapped += OnTabDoubleTapped;
         tab.StateChanged += OnTabStateChanged;
         Label(tab);
         return tab;
@@ -192,9 +226,10 @@ public partial class MainView : UserControl
         }
         string? subject = tool.SubjectKey is { } key ? tab.Store?.PeekLast(key) : null;
         string? shown = Short(subject);
-        string header = shown is null ? tool.Header : tool.Header + " · " + shown;
+        string header = tab.CustomName ?? (shown is null ? tool.Header : tool.Header + " · " + shown);
         tab.Header = header;
-        tab.Tip = subject is { Length: > 0 } ? tool.Title + ": " + subject.Trim() : tool.Title + ": " + tool.Summary;
+        string about = subject is { Length: > 0 } ? tool.Title + ": " + subject.Trim() : tool.Title + ": " + tool.Summary;
+        tab.Tip = tab.CustomName is null ? about : tab.CustomName + " · " + about;
         AutomationProperties.SetName(tab, header);
     }
 
@@ -228,9 +263,31 @@ public partial class MainView : UserControl
             MainTabs.Items.Add(MakeTab(tool, id));
             _nextInstance = Math.Max(_nextInstance, id + 1);
         }
-        // the copies of tabs that aren't open any more (a crash between closing one and saving the list)
+        // the copies of tabs that aren't open any more (a crash between closing one and saving the list, a closed tab
+        // that could have been reopened)
         ToolStore.RemoveOrphans(Tabs.Where(t => t.InstanceId > 0).Select(t => t.InstanceId).ToList());
         if (MainTabs.ItemCount == 0) MainTabs.Items.Add(MakeTab(null, 0));
+
+        // the names given to tabs, and the pinned ones: first, in their order
+        var names = ReadNames(profile.GetSetting(NamesKey));
+        var pinned = new HashSet<string>((profile.GetSetting(PinnedKey) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries),
+                                         StringComparer.Ordinal);
+        foreach (var tab in Tabs)
+        {
+            if (tab.IsNewTab) continue;
+            if (names.TryGetValue(tab.SaveKey, out var name))
+            {
+                tab.CustomName = name;
+                Label(tab);
+            }
+            tab.IsPinned = pinned.Contains(tab.SaveKey);
+        }
+        var order = Tabs.Where(t => t.IsPinned).Concat(Tabs.Where(t => !t.IsPinned)).ToList();
+        if (!order.SequenceEqual(Tabs))
+        {
+            MainTabs.Items.Clear();
+            foreach (var tab in order) MainTabs.Items.Add(tab);
+        }
 
         var tabs = Tabs.ToList();
         string? chosen = profile.GetSetting(TabKey);
@@ -249,10 +306,49 @@ public partial class MainView : UserControl
         var tabs = Tabs.ToList();
         string list = string.Join('|', tabs.Select(t => t.SaveKey));
         string chosen = Math.Max(0, Current is { } cur ? tabs.IndexOf(cur) : 0).ToString(CultureInfo.InvariantCulture);
+        string pins = string.Join('|', tabs.Where(t => t.IsPinned && !t.IsNewTab).Select(t => t.SaveKey));
+        string names = WriteNames(tabs.Where(t => !t.IsNewTab && t.CustomName is not null).Select(t => (t.SaveKey, t.CustomName!)));
         var profile = ProfileService.Instance;
         // the profile writes on any set: only when something really changed
-        if (profile.GetSetting(TabsKey) != list || profile.GetSetting(TabKey) != chosen)
-            profile.SetMany((TabsKey, list), (TabKey, chosen));
+        if (profile.GetSetting(TabsKey) != list || profile.GetSetting(TabKey) != chosen
+            || (profile.GetSetting(PinnedKey) ?? "") != pins || (profile.GetSetting(NamesKey) ?? "") != names)
+            profile.SetMany((TabsKey, list), (TabKey, chosen), (PinnedKey, pins), (NamesKey, names));
+    }
+
+    /// <summary>The saved names of tabs (a JSON object, a tab's key → its name): each trimmed and capped, anything else
+    /// left out. Empty for nothing saved or a value that doesn't read.</summary>
+    internal static Dictionary<string, string> ReadNames(string? json)
+    {
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(json)) return names;
+        try
+        {
+            if (System.Text.Json.Nodes.JsonNode.Parse(json) is not System.Text.Json.Nodes.JsonObject o) return names;
+            foreach (var (key, value) in o)
+                if (key.Length > 0 && value is System.Text.Json.Nodes.JsonValue v && v.TryGetValue<string>(out var s)
+                    && CleanName(s) is { } name)
+                    names[key] = name;
+        }
+        catch (System.Text.Json.JsonException) { }
+        return names;
+    }
+
+    /// <summary>The names to save: a JSON object (key → name); "" when no tab has one.</summary>
+    internal static string WriteNames(IEnumerable<(string Key, string Name)> names)
+    {
+        var o = new System.Text.Json.Nodes.JsonObject();
+        foreach (var (key, name) in names) o[key] = name;
+        return o.Count == 0 ? string.Empty : o.ToJsonString();
+    }
+
+    /// <summary>A name typed for a tab as it is kept: trimmed, one line, at most <see cref="MaxTabName"/> characters; null
+    /// for nothing (the tool's own label again).</summary>
+    internal static string? CleanName(string? typed)
+    {
+        if (string.IsNullOrWhiteSpace(typed)) return null;
+        var one = new string(typed.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        if (one.Length == 0) return null;
+        return one.Length > MaxTabName ? one[..MaxTabName].TrimEnd() : one;
     }
 
     private void NewTab()
@@ -378,7 +474,9 @@ public partial class MainView : UserControl
     {
         var items = MainTabs.Items;
         int from = items.IndexOf(tab);
-        to = Math.Clamp(to, 0, items.Count - 1);
+        // the pinned tabs stay first: a pinned one among them, the others after them
+        int pinned = Tabs.Count(t => t.IsPinned);
+        to = tab.IsPinned ? Math.Clamp(to, 0, Math.Max(0, pinned - 1)) : Math.Clamp(to, Math.Min(pinned, items.Count - 1), items.Count - 1);
         if (from < 0 || from == to) return;
         if (!ReferenceEquals(Current, tab))
         {
@@ -397,7 +495,125 @@ public partial class MainView : UserControl
             }
         }
         SaveTabs();
-        RevealSelected();
+    }
+
+    // Pinned: at the end of the pinned tabs; unpinned: right after them.
+    private void SetPinned(NavTabItem tab, bool pinned)
+    {
+        if (tab.IsNewTab || tab.IsPinned == pinned) return;
+        int before = Tabs.Count(t => t.IsPinned);
+        tab.IsPinned = pinned;
+        MoveTab(tab, pinned ? before : before - 1);
+        SaveTabs();
+    }
+
+    // ---- a name of its own ----
+
+    // A double click on a tab (not on its close button) renames it.
+    private void OnTabDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (sender is not NavTabItem tab || tab.IsNewTab) return;
+        for (var v = e.Source as Visual; v is not null && !ReferenceEquals(v, tab); v = v.GetVisualParent())
+            if (v is Button) return;
+        e.Handled = true;
+        Rename(tab);
+    }
+
+    // A box under the tab with its name: Enter (or Rename) keeps what is typed, Automatic (or an empty box) goes back to
+    // the tool's own label, Escape leaves it as it was.
+    private void Rename(NavTabItem tab)
+    {
+        if (tab.IsNewTab) return;
+        var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        var box = new TextBox { Text = tab.CustomName ?? tab.Header as string ?? string.Empty, MaxLength = MaxTabName, Width = 240 };
+        box.Classes.Add("field");
+        AutomationProperties.SetName(box, "Tab name");
+        var save = new Button { Content = "Rename" };
+        save.Classes.Add("primary");
+        var auto = new Button { Content = "Automatic", IsEnabled = tab.CustomName is not null };
+        auto.Classes.Add("secondary");
+        ToolTip.SetTip(auto, "The tool's own name, with what it works on");
+        void Keep(string? name)
+        {
+            flyout.Hide();
+            tab.CustomName = CleanName(name);
+            Label(tab);
+            SaveTabs();
+        }
+        save.Click += (_, _) => Keep(box.Text);
+        auto.Click += (_, _) => Keep(null);
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { Keep(box.Text); e.Handled = true; }
+            else if (e.Key == Key.Escape) { flyout.Hide(); e.Handled = true; }
+        };
+        var title = new TextBlock { Text = "Tab name" };
+        title.Classes.Add("fieldLabel");
+        flyout.Content = new StackPanel
+        {
+            Spacing = 8,
+            Children =
+            {
+                title,
+                box,
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+                    Children = { auto, save },
+                },
+            },
+        };
+        flyout.ShowAt(tab);
+        Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); }, DispatcherPriority.Input);
+    }
+
+    // ---- closed tabs, to reopen ----
+
+    // The last tabs closed, newest last (Ctrl+Shift+T reopens them in turn). A further tab's inputs are kept while it is
+    // on the list, so it comes back with them; they go when it falls off the end (and at the next start).
+    private sealed record ClosedTab(string Tag, int InstanceId, int Index, bool Pinned, string? Name);
+    private readonly List<ClosedTab> _closed = new();
+    private const int MaxClosed = 10;
+
+    private void Remember(ClosedTab closed)
+    {
+        _closed.Add(closed);
+        while (_closed.Count > MaxClosed)
+        {
+            var gone = _closed[0];
+            _closed.RemoveAt(0);
+            if (gone.InstanceId > 0 && !Tabs.Any(t => t.InstanceId == gone.InstanceId))
+                ToolStore.ForTab(gone.InstanceId).Clear();
+        }
+    }
+
+    // The last tab closed comes back where it was, with its pin and name; a tool's first tab with its page as it was, a
+    // further one with its inputs. One that is open again (a tool with one tab, opened since) is just shown.
+    private void ReopenClosed()
+    {
+        while (_closed.Count > 0)
+        {
+            var c = _closed[^1];
+            _closed.RemoveAt(_closed.Count - 1);
+            if (ToolCatalog.Find(c.Tag) is not { } tool) continue;
+            var open = Tabs.FirstOrDefault(t => t.Tool?.Tag == c.Tag && (t.InstanceId == c.InstanceId || !tool.AllowsMany));
+            if (open is not null)
+            {
+                MainTabs.SelectedItem = open;
+                return;
+            }
+            var tab = MakeTab(tool, c.InstanceId);
+            tab.CustomName = c.Name;
+            Label(tab);
+            tab.IsPinned = c.Pinned;
+            int pinned = Tabs.Count(t => t.IsPinned);
+            int at = c.Pinned ? Math.Min(c.Index, pinned) : Math.Clamp(c.Index, pinned, MainTabs.ItemCount);
+            MainTabs.Items.Insert(at, tab);
+            MainTabs.SelectedItem = tab;
+            SaveTabs();
+            MarkLauncher();
+            return;
+        }
     }
 
     private void RequestClose(NavTabItem tab) => RequestClose(new[] { tab }, tab);
@@ -416,7 +632,6 @@ public partial class MainView : UserControl
             ? busy[0].Tool!.Title + " is running. Stop it and close" + (tabs.Count > 1 ? " the tabs?" : "?")
             : busy.Count + " tabs are running. Stop them and close?";
         var at = busy.Count == 1 && tabs.Count == 1 ? busy[0] : anchor;
-        if (!ReferenceEquals(Current, at) && at.IsEffectivelyVisible) _strip?.Reveal(at);
         Confirm(at, text, "Stop and close", () => CloseTabs(tabs));
     }
 
@@ -440,19 +655,23 @@ public partial class MainView : UserControl
         foreach (var tab in closing)
         {
             if (!items.Contains(tab)) continue;
+            int index = items.IndexOf(tab);
             End(tab);
             items.Remove(tab);
+            if (tab.Tool is { } tool) Remember(new ClosedTab(tool.Tag, tab.InstanceId, index, tab.IsPinned, tab.CustomName));
         }
         SaveTabs();
         MarkLauncher();
     }
 
-    // A tab goes: what it runs stops. A further tab's view-model and settings go with it; a first tab's stay (the tool's
-    // inputs for next time), and its page is kept for when the tool is opened again.
+    // A tab goes: what it runs stops. A further tab's view-model goes with it, its inputs stay while it can be reopened
+    // (Remember); a first tab's stay (the tool's inputs for next time), and its page is kept for when the tool is opened
+    // again.
     private void End(NavTabItem tab)
     {
         if (tab.SubjectWatch is { } watch && tab.Store is { } store) store.LastChanged -= watch;
         tab.ContextRequested -= OnTabContextRequested;
+        tab.DoubleTapped -= OnTabDoubleTapped;
         tab.StateChanged -= OnTabStateChanged;
         var model = tab.ViewModel;
         try { (model as IToolSession)?.EndSession(); }
@@ -475,7 +694,6 @@ public partial class MainView : UserControl
             (model as CurlViewModel)?.DetachLibrary();
         }
         tab.Content = null;
-        tab.Store?.Clear();
     }
 
     private void Confirm(Control anchor, string text, string action, Action run)
@@ -511,20 +729,30 @@ public partial class MainView : UserControl
     {
         if (sender is not NavTabItem tab) return;
         e.Handled = true;
-        var others = Tabs.Where(t => !ReferenceEquals(t, tab)).ToList();
+        // "Close other tabs" and "to the right" leave the pinned ones, as a browser does
+        var all = Tabs.ToList();
+        var others = all.Where(t => !ReferenceEquals(t, tab) && !t.IsPinned).ToList();
+        var after = all.Skip(all.IndexOf(tab) + 1).Where(t => !t.IsPinned).ToList();
         var menu = new ContextMenu();
         menu.Items.Add(MenuEntry("New tab", new KeyGesture(Key.T, Command), NewTab));
         if (tab.Tool is { AllowsMany: true }) menu.Items.Add(MenuEntry("Duplicate", null, () => Duplicate(tab)));
+        if (!tab.IsNewTab)
+        {
+            menu.Items.Add(MenuEntry(tab.IsPinned ? "Unpin tab" : "Pin tab", null, () => SetPinned(tab, !tab.IsPinned)));
+            menu.Items.Add(MenuEntry("Rename…", null, () => Rename(tab)));
+        }
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("Close", new KeyGesture(Key.W, Command), () => RequestClose(tab)));
         var closeOthers = MenuEntry("Close other tabs", null, () => RequestClose(others, tab));
         closeOthers.IsEnabled = others.Count > 0;
         menu.Items.Add(closeOthers);
-        var all = Tabs.ToList();
-        var after = all.Skip(all.IndexOf(tab) + 1).ToList();
         var closeAfter = MenuEntry("Close tabs to the right", null, () => RequestClose(after, tab));
         closeAfter.IsEnabled = after.Count > 0;
         menu.Items.Add(closeAfter);
+        menu.Items.Add(new Separator());
+        var reopen = MenuEntry("Reopen closed tab", new KeyGesture(Key.T, Command | KeyModifiers.Shift), ReopenClosed);
+        reopen.IsEnabled = _closed.Count > 0;
+        menu.Items.Add(reopen);
         menu.Open(tab);
     }
 
@@ -533,59 +761,6 @@ public partial class MainView : UserControl
         var item = new MenuItem { Header = header, InputGesture = gesture };
         item.Click += (_, _) => run();
         return item;
-    }
-
-    // ---- the list of all tabs ----
-
-    private Button? _tabList, _scrollBack, _scrollForward;
-
-    // While the row scrolls (some tabs are out of the bar, the others a few letters wide): the < and > at its ends, each
-    // greyed once the row has reached that end, and the button after + that lists every tab. Both arrows stay while it
-    // scrolls, so the row doesn't change width, and a click doesn't land somewhere else, as it reaches an end.
-    private void FitTabList()
-    {
-        bool scrolls = _strip?.IsOverflowing == true;
-        if (_tabList is not null) _tabList.IsVisible = scrolls;
-        if (_scrollBack is not null)
-        {
-            _scrollBack.IsVisible = scrolls;
-            _scrollBack.IsEnabled = _strip?.CanScrollBack == true;
-        }
-        if (_scrollForward is not null)
-        {
-            _scrollForward.IsVisible = scrolls;
-            _scrollForward.IsEnabled = _strip?.CanScrollForward == true;
-        }
-    }
-
-    // Every tab in bar order, by its glyph and whole label; the chosen one in the accent. Picking one goes there (the bar
-    // scrolls to it). The first eight carry their Ctrl+1 … Ctrl+8, the last one Ctrl+9.
-    private void ShowTabList(Control anchor)
-    {
-        var tabs = Tabs.ToList();
-        var menu = new ContextMenu { Placement = PlacementMode.BottomEdgeAlignedLeft };
-        for (int i = 0; i < tabs.Count; i++)
-        {
-            var tab = tabs[i];
-            var glyph = new Avalonia.Controls.Shapes.Path { Data = tab.Glyph, StrokeThickness = 2.3 };
-            glyph.Classes.Add("ico");
-            KeyGesture? gesture = i < 8 ? new KeyGesture(Key.D1 + i, Command)
-                : i == tabs.Count - 1 ? new KeyGesture(Key.D9, Command) : null;
-            var item = MenuEntry(tab.Header as string ?? string.Empty, gesture, () => MainTabs.SelectedItem = tab);
-            item.Icon = glyph;
-            if (ReferenceEquals(tab, Current))
-            {
-                glyph.Bind(Shape.StrokeProperty, glyph.GetResourceObservable("Accent.Text"));
-                item.Bind(TemplatedControl.ForegroundProperty, item.GetResourceObservable("Accent.Text"));
-            }
-            menu.Items.Add(item);
-        }
-        menu.Open(anchor);
-    }
-
-    private void RevealSelected()
-    {
-        if (_strip is not null && Current is { } tab) _strip.Reveal(tab);
     }
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
@@ -617,7 +792,8 @@ public partial class MainView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    // Ctrl+T (⌘T) a new tab, Ctrl+W (⌘W) closes the chosen one, Ctrl+Tab / Ctrl+Shift+Tab walk the tabs in bar order,
+    // Ctrl+T (⌘T) a new tab, Ctrl+Shift+T reopens the last one closed, Ctrl+W (⌘W) closes the chosen one, Ctrl+Tab /
+    // Ctrl+Shift+Tab walk the tabs in bar order,
     // Ctrl+1 … Ctrl+8 (⌘1 …) go to that tab and Ctrl+9 to the last one, Ctrl+Shift+PageUp / PageDown move the chosen tab
     // one place left / right, as in a browser; Escape on a new tab goes back to the tab before it. Not inside the SSH
     // terminal, where a shell uses those keys (the terminal pane only: from the SSH tool's host, user and other fields
@@ -638,6 +814,11 @@ public partial class MainView : UserControl
         else if (e.KeyModifiers == Command && e.Key == Key.T && !inTerminal)
         {
             NewTab();
+            e.Handled = true;
+        }
+        else if (e.KeyModifiers == (Command | KeyModifiers.Shift) && e.Key == Key.T && !inTerminal)
+        {
+            ReopenClosed();
             e.Handled = true;
         }
         else if (e.KeyModifiers == Command && e.Key == Key.W && !inTerminal)
@@ -1255,10 +1436,15 @@ public partial class MainView : UserControl
     protected override void OnDataContextChanged(EventArgs e)
     {
         base.OnDataContextChanged(e);
-        if (_vm is not null) _vm.ToolRequested -= OnToolRequested;
+        if (_vm is not null)
+        {
+            _vm.ToolRequested -= OnToolRequested;
+            _vm.PropertyChanged -= OnModelChanged;
+        }
         _vm = DataContext as MainViewModel;
         if (_vm is null) return;
         _vm.ToolRequested += OnToolRequested;
+        _vm.PropertyChanged += OnModelChanged;
         if (Current is { } tab) BuildPage(tab, _vm);
     }
 
@@ -1282,7 +1468,6 @@ public partial class MainView : UserControl
         IsLauncherOpen = tab is null || tab.IsNewTab;
         FocusSearch();   // also from one new tab to the next (+ pressed on a new tab), where IsLauncherOpen stays as it is
         SaveTabs();
-        RevealSelected();
         if (tab?.Tool is not { } tool || _vm is null) return;
         BuildPage(tab, _vm);
         ToolViews.RefreshAfterRender(_vm, tool.Tag, "MainView.TabRefresh", tab.ViewModel, tab.SaveKey);

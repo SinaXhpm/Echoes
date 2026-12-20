@@ -300,9 +300,51 @@ public partial class MainViewModel : ObservableObject
     [RelayCommand]
     private void OpenGitHub() => OpenUrl("https://github.com/SinaXhpm/Echoes");
 
-    // Light / dark, live (the top bar on desktop, the drawer on phones).
+    // Light / dark, live: the drawer's switch on phones (the About box has the full choice).
     [RelayCommand]
-    private void ToggleTheme() => Helpers.ThemeService.Toggle();
+    private void ToggleTheme()
+    {
+        Helpers.ThemeService.Toggle();
+        OnPropertyChanged(nameof(ThemeChoice));
+    }
+
+    /// <summary>The About box's tab size (desktop): 0 Compact (the bar as it was), 1 Normal, 2 Large. The desktop shell
+    /// applies it (MainView.ApplyTabSize).</summary>
+    public int TabSizeChoice
+    {
+        get => SavedTabSize();
+        set
+        {
+            if (value is < 0 or > 2 || value == SavedTabSize()) return;
+            Helpers.ProfileService.Instance.SetSetting(TabSizeKey, value switch { 0 => "compact", 2 => "large", _ => "normal" });
+            OnPropertyChanged();
+        }
+    }
+
+    private const string TabSizeKey = "shell.tabSize";
+
+    /// <summary>The saved tab size (<see cref="TabSizeChoice"/>); Normal when none was picked.</summary>
+    public static int SavedTabSize() => Helpers.ProfileService.Instance.GetSetting(TabSizeKey) switch
+    {
+        "compact" => 0,
+        "large" => 2,
+        _ => 1,
+    };
+
+    /// <summary>The tab size row shows in the desktop's About box only (a phone has no tabs).</summary>
+    public bool ShowTabSize => !Helpers.AppPlatform.IsMobile;
+
+    /// <summary>The About box's theme switch: 0 follows the system's light / dark setting, 1 light, 2 dark.</summary>
+    public int ThemeChoice
+    {
+        get => Helpers.ThemeService.Choice;
+        set
+        {
+            if (value == Helpers.ThemeService.Choice) return;
+            Helpers.ThemeService.Choose(value);
+            OnPropertyChanged();
+        }
+    }
 
     [RelayCommand]
     private void OpenReleases() => OpenUrl(LatestReleaseUrl);

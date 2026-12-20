@@ -43,6 +43,48 @@
 
 				<Border Classes="divider"/>
 
+				<!-- the theme: the system's light / dark setting (followed live), or always light or dark; remembered -->
+				<Grid ColumnDefinitions="*,Auto">
+					<TextBlock Text="Theme" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Text.Primary}"/>
+					<ListBox Grid.Column="1" Classes="modeSwitch" SelectedIndex="{Binding ThemeChoice}" AutomationProperties.Name="Theme">
+						<ListBoxItem Content="System" ToolTip.Tip="Follow the system's light or dark setting"/>
+						<ListBoxItem Content="Light"/>
+						<ListBoxItem Content="Dark"/>
+					</ListBox>
+				</Grid>
+				<!-- the tabs' size (desktop): Compact is the bar as it was; Normal a little bigger; Large bigger still -->
+				<Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowTabSize}">
+					<TextBlock Text="Tabs" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Text.Primary}"/>
+					<ListBox Grid.Column="1" Classes="modeSwitch" SelectedIndex="{Binding TabSizeChoice}" AutomationProperties.Name="Tab size">
+						<ListBoxItem Content="Compact"/>
+						<ListBoxItem Content="Normal"/>
+						<ListBoxItem Content="Large"/>
+					</ListBox>
+				</Grid>
+				<!-- the tabs on one row (they narrow, down to their glyph, as more open) or on as many rows as they need -->
+				<Grid ColumnDefinitions="*,Auto" IsVisible="{Binding ShowTabSize}">
+					<TextBlock Text="Tab rows" FontWeight="SemiBold" VerticalAlignment="Center" Foreground="{DynamicResource Text.Primary}"/>
+					<ListBox Grid.Column="1" Classes="modeSwitch" SelectedIndex="{Binding TabRowsChoice}" AutomationProperties.Name="Tab rows">
+						<ListBoxItem Content="One row" ToolTip.Tip="All tabs on one row: they get narrower as more open"/>
+						<ListBoxItem Content="Several" ToolTip.Tip="A full row continues on the next one, so every name shows"/>
+					</ListBox>
+				</Grid>
+				<!-- open at sign-in: the same entry as the Monitor's setting (hidden in the tray, the Monitor running) -->
+				<StackPanel Spacing="4" IsVisible="{Binding ShowOpenAtLogin}">
+					<CheckBox IsChecked="{Binding OpenAtLogin}" AutomationProperties.Name="Open Echoes when I sign in"
+							  ToolTip.Tip="Echoes starts in the tray when you sign in, and the Monitor checks your hosts">
+						<TextBlock Text="Open Echoes when I sign in (in the tray)" TextWrapping="Wrap"/>
+					</CheckBox>
+					<Grid ColumnDefinitions="*,Auto" IsVisible="{Binding HasOpenAtLoginNote}">
+						<TextBlock Classes="muted" Classes.error="{Binding OpenAtLoginNoteIsError}" TextWrapping="Wrap"
+								   VerticalAlignment="Center" Text="{Binding OpenAtLoginNote}"/>
+						<Button Grid.Column="1" Classes="ghost" Content="Use this copy" Margin="8,0,0,0"
+								IsVisible="{Binding CanUseThisCopyAtLogin}" Command="{Binding UseThisCopyAtLoginCommand}"/>
+					</Grid>
+				</StackPanel>
+
+				<Border Classes="divider"/>
+
 				<!-- updates (left out of an app store's build: the store updates the app) -->
 				<StackPanel Spacing="8" IsVisible="{Binding ShowUpdates}">
 					<Grid ColumnDefinitions="Auto,Auto,*,Auto">

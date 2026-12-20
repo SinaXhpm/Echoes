@@ -59,6 +59,7 @@ public partial class MainViewModel
     private void OpenAbout()
     {
         IsAboutOpen = true;
+        SyncOpenAtLogin();   // the sign-in entry as it is now (the Monitor's setting or Task Manager may have changed it)
         _ = CheckForUpdatesIfStale();
     }
 
