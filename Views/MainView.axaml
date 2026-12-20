@@ -61,8 +61,8 @@
 										<Path Classes="ico" Data="{StaticResource IcoAbout}"/>
 									</Button>
 								</StackPanel>
-								<!-- Windows / Linux: Avalonia draws the caption buttons (minimize, maximize, close) at the end of the
-								     bar; their width is measured once the window shows (MainView.FitCaptionSpace) -->
+								<!-- Windows / Linux: Avalonia draws the caption buttons (minimize, close: maximize is off) at the end
+								     of the bar; their width is measured once the window shows (MainView.FitCaptionSpace) -->
 								<Border Grid.Column="3" Width="{Binding $parent[views:MainView].CaptionSpace}" IsVisible="{Binding !IsMac}"/>
 							</Grid>
 						</Panel>
@@ -440,7 +440,7 @@
 		<Style Selector="Button.barBtn:pointerover > Path.ico, Button.barBtn.down > Path.ico">
 			<Setter Property="Stroke" Value="{DynamicResource Text.Primary}"/>
 		</Style>
-		<!-- Windows / Linux: About is a caption button as well, in one row with the minimize, maximize and close buttons
+		<!-- Windows / Linux: About is a caption button as well, in one row with the minimize and close buttons
 		     Avalonia draws after it: the bar's full height, the same width, square, 2 apart as those are
 		     (and 2 from them, MainView.FitCaptionSpace), the same hover, press and glyph colors (the CaptionButton* keys,
 		     Styles/Tokens.axaml) -->

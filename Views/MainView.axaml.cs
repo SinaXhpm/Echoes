@@ -115,9 +115,9 @@ public partial class MainView : UserControl
 
     // The caption buttons are drawn by Avalonia over the end of the bar, each marked with its role (as tall as the bar,
     // in one row with About: MainWindow, the CaptionButton* keys). With no maximize (MainWindow),
-    // the full-screen one is only a greyed-out button, so it goes; the bar then keeps exactly the width the others take,
-    // whatever the theme or scale, and 2 more, the gap the caption buttons have between them, so the row runs on evenly
-    // from About. None found (macOS's native traffic lights, a headless run): the defaults stay.
+    // the maximize and full-screen ones are only greyed-out buttons, so they go; the bar then keeps exactly the width the
+    // others take, whatever the theme or scale, and 2 more, the gap the caption buttons have between them, so the row
+    // runs on evenly from About. None found (macOS's native traffic lights, a headless run): the defaults stay.
     private void FitCaptionSpace()
     {
         if (TopLevel.GetTopLevel(this) is not Window window) return;
@@ -128,10 +128,11 @@ public partial class MainView : UserControl
         foreach (var v in root.GetVisualDescendants())
         {
             var role = WindowDecorationProperties.GetElementRole(v);
-            if (role == WindowDecorationsElementRole.FullScreenButton && !window.CanMaximize && v is Control fullScreen)
+            if (role is WindowDecorationsElementRole.MaximizeButton or WindowDecorationsElementRole.FullScreenButton
+                && !window.CanMaximize && v is Control off)
             {
-                hid |= fullScreen.IsVisible;
-                fullScreen.IsVisible = false;   // its stack is right-aligned: the others keep their places
+                hid |= off.IsVisible;
+                off.IsVisible = false;   // their stack is right-aligned: close stays put, minimize moves up to it
                 continue;
             }
             if (role is WindowDecorationsElementRole.CloseButton or WindowDecorationsElementRole.MinimizeButton
