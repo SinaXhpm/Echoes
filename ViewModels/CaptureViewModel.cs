@@ -150,6 +150,9 @@ public sealed partial class CaptureViewModel : ObservableObject, IToolSession
         Iface = new IfacePicker(Store.Profile, IfaceKey, autoLabel: null, withLoopback: true);
         Promiscuous = Store.Profile.GetBool(PromiscuousKey);
         Status = string.Empty;
+        // the pane and the traffic table last looked at (CaptureViewModel.Stats.cs)
+        _paneIndex = Math.Clamp(Store.Profile.GetInt(PaneKey, 0), 0, 1);
+        _tableIndex = Math.Clamp(Store.Profile.GetInt(TableKey, 0), 0, 2);
         UpdateCounts();
         ReadRequirement();
     }
@@ -299,6 +302,7 @@ public sealed partial class CaptureViewModel : ObservableObject, IToolSession
         }
         if (wasEmpty) { OnPropertyChanged(nameof(HasPackets)); OnPropertyChanged(nameof(ShowHint)); }
         UpdateCounts();
+        InvalidateStats();
         Appended?.Invoke();
     }
 
@@ -311,6 +315,7 @@ public sealed partial class CaptureViewModel : ObservableObject, IToolSession
         if (error is not null) SetStatus($"The capture {_source} ended: {error}", error: true);
         else SetStatus($"Captured {_source}.", error: false);
         UpdateCounts();
+        InvalidateStats();   // the last packets count too, and the timer stops once this pass is done
     }
 
     [RelayCommand]
@@ -335,6 +340,7 @@ public sealed partial class CaptureViewModel : ObservableObject, IToolSession
         OnPropertyChanged(nameof(HasPackets));
         OnPropertyChanged(nameof(ShowHint));
         UpdateCounts();
+        ResetStats();
     }
 
     // ------------------------------------------------------------------ filter
@@ -377,6 +383,7 @@ public sealed partial class CaptureViewModel : ObservableObject, IToolSession
         Rows.ResetTo(filter is null ? _all : _all.Where(filter.Matches));
         // (the reset emptied the list's selection: the packet stays selected when the filter still shows it)
         Selected = keep is not null && (filter is null || filter.Matches(keep)) && _all.Count > 0 && keep.Number >= _all[0].Number ? keep : null;
+        InvalidateStats();   // the statistics are of the packets shown, so the filter narrows them too
     }
 
     // ------------------------------------------------------------------ selection

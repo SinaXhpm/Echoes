@@ -79,24 +79,68 @@
         <Style Selector="Grid.pkt > TextBlock.proto.bad"><Setter Property="Foreground" Value="{DynamicResource Danger}"/></Style>
         <Style Selector="Grid.pkt > TextBlock.info.bad"><Setter Property="Foreground" Value="{DynamicResource Danger}"/></Style>
 
-        <Style Selector="ListBox#PacketList">
+        <!-- the packet table and the traffic tables share these rows -->
+        <Style Selector="ListBox.rows">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Padding" Value="0,2"/>
         </Style>
-        <Style Selector="ListBox#PacketList ListBoxItem">
+        <Style Selector="ListBox.rows ListBoxItem">
             <Setter Property="Padding" Value="12,2"/>
             <Setter Property="Margin" Value="4,0"/>
             <Setter Property="MinHeight" Value="0"/>
             <Setter Property="CornerRadius" Value="{StaticResource Radius.Sm}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         </Style>
-        <Style Selector="ListBox#PacketList ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ListBox.rows ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource Bg.Hover}"/>
         </Style>
-        <Style Selector="ListBox#PacketList ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
-                         ListBox#PacketList ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+        <Style Selector="ListBox.rows ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter,
+                         ListBox.rows ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
             <Setter Property="Background" Value="{DynamicResource Bg.Selected}"/>
+        </Style>
+
+        <!-- ===== the traffic tables: who talked to whom, the hosts, the protocols ===== -->
+        <Style Selector="Grid.trf > TextBlock">
+            <Setter Property="FontSize" Value="{StaticResource Font.Small}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Secondary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Margin" Value="0,0,10,0"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock:not(.head)">
+            <Setter Property="FontFamily" Value="{StaticResource MonoFont}"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock.head">
+            <Setter Property="FontSize" Value="{StaticResource Font.Caption}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock.num">
+            <Setter Property="TextAlignment" Value="Right"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock.addr">
+            <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock.dim">
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock.proto">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <Style Selector="Grid.trf > TextBlock.proto.names"><Setter Property="Foreground" Value="{DynamicResource Info}"/></Style>
+        <Style Selector="Grid.trf > TextBlock.proto.secure"><Setter Property="Foreground" Value="{DynamicResource Accent.Text}"/></Style>
+        <Style Selector="Grid.trf > TextBlock.proto.control"><Setter Property="Foreground" Value="{DynamicResource Warning}"/></Style>
+
+        <!-- the totals over the chart, and the line under it -->
+        <Style Selector="TextBlock.totals">
+            <Setter Property="FontSize" Value="{StaticResource Font.Small}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style Selector="TextBlock.axis">
+            <Setter Property="FontSize" Value="{StaticResource Font.Caption}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
         </Style>
 
         <!-- ===== the selected packet: its layers beside its bytes ===== -->
@@ -171,7 +215,7 @@
                 </ComboBox>
 
                 <!-- a display filter: it chooses what the table shows (and what Save writes), not what is captured -->
-                <AutoCompleteBox Grid.Row="1" Grid.Column="1" x:Name="FilterBox" Classes="field" h:InputAssist.SelectAllOnFocus="True"
+                <AutoCompleteBox Grid.Row="1" Grid.Column="1" x:Name="FilterBox" Classes="field"
                                  Text="{Binding FilterText}" ItemsSource="{Binding FilterHistory}"
                                  FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                  PlaceholderText="tcp · port 443 · host 1.1.1.1 · dns and not 8.8.8.8 · any text"
@@ -199,11 +243,17 @@
             </Grid>
         </Border>
 
-        <!-- ===== packets: header (count, files) / table / the selected packet / status ===== -->
+        <!-- ===== header (the pane, the count, files) / the packets or the traffic / status ===== -->
         <Border Grid.Row="1" Classes="card output">
-            <Grid RowDefinitions="Auto, Auto, Auto, Auto, *, Auto, Auto">
+            <Grid RowDefinitions="Auto, Auto, *, Auto">
                 <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto, Auto, Auto" Margin="16,8,8,8">
-                    <TextBlock Classes="cardHeader" Text="Packets" Margin="0" VerticalAlignment="Center"/>
+                    <!-- the packets one by one, or what they add up to -->
+                    <TabControl Classes="seg" Padding="0" VerticalAlignment="Center" SelectedIndex="{Binding PaneIndex}"
+                                AutomationProperties.Name="View"
+                                ToolTip.Tip="Packets: every packet on its own line. Traffic: who talked to whom, the hosts, the protocols and the throughput of the packets shown">
+                        <TabItem Header="Packets"/>
+                        <TabItem Header="Traffic"/>
+                    </TabControl>
                     <TextBlock Grid.Column="1" Classes="count" Text="{Binding CountText}"/>
                     <Button Grid.Column="2" Classes="ghost tool" Click="Open_Click" IsEnabled="{Binding !IsLoading}" Margin="0,0,8,0"
                             ToolTip.Tip="Open a capture file (pcap or pcapng, from Wireshark, tcpdump or Echoes)">
@@ -231,90 +281,241 @@
                 </Grid>
                 <Border Grid.Row="1" Classes="divider"/>
 
-                <!-- column captions -->
-                <Grid Grid.Row="2" Classes="pkt" Margin="16,6,16,6" ColumnDefinitions="52, 84, 128, 128, 72, 52, *">
-                    <TextBlock Classes="head num" Text="No."/>
-                    <TextBlock Grid.Column="1" Classes="head" Text="Time" ToolTip.Tip="Seconds since the first packet"/>
-                    <TextBlock Grid.Column="2" Classes="head" Text="Source"/>
-                    <TextBlock Grid.Column="3" Classes="head" Text="Destination"/>
-                    <TextBlock Grid.Column="4" Classes="head" Text="Protocol"/>
-                    <TextBlock Grid.Column="5" Classes="head num" Text="Length" ToolTip.Tip="Bytes on the wire"/>
-                    <TextBlock Grid.Column="6" Classes="head" Text="Info"/>
-                </Grid>
-                <Border Grid.Row="3" Classes="divider"/>
+                <!-- ===== the packets, one line each ===== -->
+                <Grid Grid.Row="2" RowDefinitions="Auto, Auto, *, Auto" IsVisible="{Binding ShowPacketTable}">
 
-                <Panel Grid.Row="4">
-                    <ListBox x:Name="PacketList" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
-                             AutomationProperties.Name="Packets">
-                        <ListBox.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <VirtualizingStackPanel/>
-                            </ItemsPanelTemplate>
-                        </ListBox.ItemsPanel>
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="h:PacketRecord">
-                                <Grid Classes="pkt" ColumnDefinitions="52, 84, 128, 128, 72, 52, *">
-                                    <TextBlock Classes="num" Text="{Binding NumberText}"/>
-                                    <TextBlock Grid.Column="1" Text="{Binding TimeText}"/>
-                                    <TextBlock Grid.Column="2" Classes="addr" Text="{Binding Source}"/>
-                                    <TextBlock Grid.Column="3" Classes="addr" Text="{Binding Destination}"/>
-                                    <TextBlock Grid.Column="4" Classes="proto" Classes.names="{Binding ToneNames}" Classes.secure="{Binding ToneSecure}"
-                                               Classes.control="{Binding ToneControl}" Classes.bad="{Binding Alert}" Text="{Binding Protocol}"/>
-                                    <TextBlock Grid.Column="5" Classes="num" Text="{Binding LengthText}"/>
-                                    <TextBlock Grid.Column="6" Classes="info" Classes.bad="{Binding Alert}" Text="{Binding Info}"/>
-                                </Grid>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
-
-                    <!-- empty state: what to do, and what capturing needs on this system -->
-                    <TextBlock Classes="muted" IsHitTestVisible="False" IsVisible="{Binding ShowHint}" Text="{Binding Hint}"
-                               HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
-                               TextWrapping="Wrap" MaxWidth="420" Margin="24"/>
-                </Panel>
-
-                <!-- the selected packet: every layer with its fields, and its bytes -->
-                <Border Grid.Row="5" Classes="detail" IsVisible="{Binding HasSelection}">
-                    <Grid ColumnDefinitions="*, Auto, *">
-                        <ScrollViewer HorizontalScrollBarVisibility="Disabled">
-                            <ItemsControl ItemsSource="{Binding Layers}" Margin="16,2,8,10">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate x:DataType="h:PacketLayer">
-                                        <StackPanel>
-                                            <TextBlock Classes="layer" Text="{Binding Title}"/>
-                                            <ItemsControl ItemsSource="{Binding Fields}">
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate x:DataType="h:PacketField">
-                                                        <DockPanel Margin="0,1">
-                                                            <TextBlock Classes="fieldName" DockPanel.Dock="Left" Text="{Binding Name}"/>
-                                                            <SelectableTextBlock Classes="fieldValue" Text="{Binding Value}"/>
-                                                        </DockPanel>
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </ScrollViewer>
-                        <Border Grid.Column="1" Width="1" Background="{DynamicResource Border.Subtle}"/>
-                        <Grid Grid.Column="2" RowDefinitions="Auto, *">
-                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="2" Margin="0,4,6,0">
-                                <Button Classes="ghost" Command="{Binding CopyPacketCommand}" Content="Copy"
-                                        ToolTip.Tip="Copy this packet: its line, its layers and a hex dump"/>
-                                <Button Classes="icon" Click="CloseDetail_Click" ToolTip.Tip="Close the details" AutomationProperties.Name="Close the details">
-                                    <Path Classes="btnIco" Data="{StaticResource CapGlyphClose}"/>
-                                </Button>
-                            </StackPanel>
-                            <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
-                                <!-- as many bytes a line as its half of the pane fits: 8 at the default width, 16 in a wider window -->
-                                <ctl:HexDumpView Data="{Binding SelectedBytes}" HorizontalAlignment="Stretch" Margin="12,2,12,10"/>
-                            </ScrollViewer>
-                        </Grid>
+                    <!-- column captions -->
+                    <Grid Grid.Row="0" Classes="pkt" Margin="16,6,16,6" ColumnDefinitions="52, 84, 128, 128, 72, 52, *">
+                        <TextBlock Classes="head num" Text="No."/>
+                        <TextBlock Grid.Column="1" Classes="head" Text="Time" ToolTip.Tip="Seconds since the first packet"/>
+                        <TextBlock Grid.Column="2" Classes="head" Text="Source"/>
+                        <TextBlock Grid.Column="3" Classes="head" Text="Destination"/>
+                        <TextBlock Grid.Column="4" Classes="head" Text="Protocol"/>
+                        <TextBlock Grid.Column="5" Classes="head num" Text="Length" ToolTip.Tip="Bytes on the wire"/>
+                        <TextBlock Grid.Column="6" Classes="head" Text="Info"/>
                     </Grid>
-                </Border>
+                    <Border Grid.Row="1" Classes="divider"/>
 
-                <Border Grid.Row="6" Classes="foot" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
+                    <Panel Grid.Row="2">
+                        <ListBox x:Name="PacketList" Classes="rows" ItemsSource="{Binding Rows}" SelectedItem="{Binding Selected}"
+                                 AutomationProperties.Name="Packets">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <VirtualizingStackPanel/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                            <ListBox.ItemTemplate>
+                                <DataTemplate x:DataType="h:PacketRecord">
+                                    <Grid Classes="pkt" ColumnDefinitions="52, 84, 128, 128, 72, 52, *">
+                                        <TextBlock Classes="num" Text="{Binding NumberText}"/>
+                                        <TextBlock Grid.Column="1" Text="{Binding TimeText}"/>
+                                        <TextBlock Grid.Column="2" Classes="addr" Text="{Binding Source}"/>
+                                        <TextBlock Grid.Column="3" Classes="addr" Text="{Binding Destination}"/>
+                                        <TextBlock Grid.Column="4" Classes="proto" Classes.names="{Binding ToneNames}" Classes.secure="{Binding ToneSecure}"
+                                                   Classes.control="{Binding ToneControl}" Classes.bad="{Binding Alert}" Text="{Binding Protocol}"/>
+                                        <TextBlock Grid.Column="5" Classes="num" Text="{Binding LengthText}"/>
+                                        <TextBlock Grid.Column="6" Classes="info" Classes.bad="{Binding Alert}" Text="{Binding Info}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <!-- empty state: what to do, and what capturing needs on this system -->
+                        <TextBlock Classes="muted" IsHitTestVisible="False" IsVisible="{Binding ShowHint}" Text="{Binding Hint}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" MaxWidth="420" Margin="24"/>
+                    </Panel>
+
+                    <!-- the selected packet: every layer with its fields, and its bytes (built on the first pick) -->
+                    <ctl:Deferred Grid.Row="3" IsVisible="{Binding HasSelection}"><DataTemplate x:DataType="vm:CaptureViewModel">
+                    <Border Classes="detail">
+                        <Grid ColumnDefinitions="*, Auto, *">
+                            <ScrollViewer HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding Layers}" Margin="16,2,8,10">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="h:PacketLayer">
+                                            <StackPanel>
+                                                <TextBlock Classes="layer" Text="{Binding Title}"/>
+                                                <ItemsControl ItemsSource="{Binding Fields}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="h:PacketField">
+                                                            <DockPanel Margin="0,1">
+                                                                <TextBlock Classes="fieldName" DockPanel.Dock="Left" Text="{Binding Name}"/>
+                                                                <SelectableTextBlock Classes="fieldValue" Text="{Binding Value}"/>
+                                                            </DockPanel>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                            <Border Grid.Column="1" Width="1" Background="{DynamicResource Border.Subtle}"/>
+                            <Grid Grid.Column="2" RowDefinitions="Auto, *">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="2" Margin="0,4,6,0">
+                                    <Button Classes="ghost" Command="{Binding CopyPacketCommand}" Content="Copy"
+                                            ToolTip.Tip="Copy this packet: its line, its layers and a hex dump"/>
+                                    <Button Classes="icon" Click="CloseDetail_Click" ToolTip.Tip="Close the details" AutomationProperties.Name="Close the details">
+                                        <Path Classes="btnIco" Data="{StaticResource CapGlyphClose}"/>
+                                    </Button>
+                                </StackPanel>
+                                <ScrollViewer Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                                    <!-- as many bytes a line as its half of the pane fits: 8 at the default width, 16 in a wider window -->
+                                    <ctl:HexDumpView Data="{Binding SelectedBytes}" HorizontalAlignment="Stretch" Margin="12,2,12,10"/>
+                                </ScrollViewer>
+                            </Grid>
+                        </Grid>
+                    </Border>
+                    </DataTemplate></ctl:Deferred>
+                </Grid>
+
+                <!-- ===== what the packets shown add up to (built the first time the pane is opened) ===== -->
+                <ctl:Deferred Grid.Row="2" IsVisible="{Binding ShowTraffic}"><DataTemplate x:DataType="vm:CaptureViewModel">
+                <Grid RowDefinitions="Auto, Auto, Auto, *">
+
+                    <!-- how much, over how long, how fast -->
+                    <StackPanel Grid.Row="0" Margin="16,10,16,8" Spacing="6" IsVisible="{Binding Stats.HasPackets}">
+                        <TextBlock Classes="totals" Text="{Binding Stats.SummaryText}"/>
+                        <ctl:CfBarChart Height="54" Values="{Binding Stats.Series, FallbackValue={x:Null}}"
+                                        BarBrush="{DynamicResource Accent}" BaselineBrush="{DynamicResource Border.Subtle}"
+                                        ToolTip.Tip="The bytes of the packets shown over the time they cover, oldest on the left"/>
+                        <Grid ColumnDefinitions="Auto, *, Auto">
+                            <TextBlock Classes="axis" Text="first packet"/>
+                            <TextBlock Grid.Column="1" Classes="axis" HorizontalAlignment="Center" Text="{Binding Stats.BucketText}"/>
+                            <TextBlock Grid.Column="2" Classes="axis" Text="last packet"/>
+                        </Grid>
+                    </StackPanel>
+
+                    <!-- which table, and it as text -->
+                    <Grid Grid.Row="1" ColumnDefinitions="Auto, *, Auto" Margin="16,2,8,6">
+                        <TabControl Classes="seg" Padding="0" VerticalAlignment="Center" SelectedIndex="{Binding TableIndex}"
+                                    AutomationProperties.Name="Traffic table"
+                                    ToolTip.Tip="Conversations: the two ends of each exchange. Endpoints: every host, what it sent and received. Protocols: what the packets were">
+                            <TabItem Header="Conversations"/>
+                            <TabItem Header="Endpoints"/>
+                            <TabItem Header="Protocols"/>
+                        </TabControl>
+                        <TextBlock Grid.Column="1" Classes="count" Text="{Binding TableNote}"/>
+                        <Button Grid.Column="2" Classes="ghost" Command="{Binding CopyTrafficCommand}" Content="Copy"
+                                IsVisible="{Binding Stats.HasPackets}" ToolTip.Tip="Copy the table shown, as text"/>
+                    </Grid>
+                    <Border Grid.Row="2" Classes="divider"/>
+
+                    <Panel Grid.Row="3">
+                        <!-- who talked to whom: both directions of an exchange in one row -->
+                        <Grid RowDefinitions="Auto, Auto, *" IsVisible="{Binding ShowConversations}">
+                            <Grid Classes="trf" Margin="16,6,16,6" ColumnDefinitions="*, *, 76, 68, 80, 80, 80">
+                                <TextBlock Classes="head" Text="Endpoint A"/>
+                                <TextBlock Grid.Column="1" Classes="head" Text="Endpoint B"/>
+                                <TextBlock Grid.Column="2" Classes="head" Text="Protocol"/>
+                                <TextBlock Grid.Column="3" Classes="head num" Text="Packets"/>
+                                <TextBlock Grid.Column="4" Classes="head num" Text="Bytes"/>
+                                <TextBlock Grid.Column="5" Classes="head num" Text="A → B"/>
+                                <TextBlock Grid.Column="6" Classes="head num" Text="B → A"/>
+                            </Grid>
+                            <Border Grid.Row="1" Classes="divider"/>
+                            <ListBox Grid.Row="2" Classes="rows" ItemsSource="{Binding Conversations}"
+                                     AutomationProperties.Name="Conversations">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="h:TrafficConversation">
+                                        <Grid Classes="trf" ColumnDefinitions="*, *, 76, 68, 80, 80, 80"
+                                              ToolTip.Tip="{Binding RateText}">
+                                            <TextBlock Classes="addr" Text="{Binding EndpointA}"/>
+                                            <TextBlock Grid.Column="1" Classes="addr" Text="{Binding EndpointB}"/>
+                                            <TextBlock Grid.Column="2" Classes="proto" Classes.names="{Binding ToneNames}"
+                                                       Classes.secure="{Binding ToneSecure}" Classes.control="{Binding ToneControl}"
+                                                       Text="{Binding Protocol}"/>
+                                            <TextBlock Grid.Column="3" Classes="num" Text="{Binding PacketsText}"/>
+                                            <TextBlock Grid.Column="4" Classes="num addr" Text="{Binding BytesText}"/>
+                                            <TextBlock Grid.Column="5" Classes="num dim" Text="{Binding BytesAtoBText}"/>
+                                            <TextBlock Grid.Column="6" Classes="num dim" Text="{Binding BytesBtoAText}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+
+                        <!-- every host the capture saw -->
+                        <Grid RowDefinitions="Auto, Auto, *" IsVisible="{Binding ShowEndpoints}">
+                            <Grid Classes="trf" Margin="16,6,16,6" ColumnDefinitions="*, *, 68, 80, 80, 80">
+                                <TextBlock Classes="head" Text="Address"/>
+                                <TextBlock Grid.Column="1" Classes="head" Text="Name" ToolTip.Tip="The server name a TLS or HTTP request asked this host for"/>
+                                <TextBlock Grid.Column="2" Classes="head num" Text="Packets"/>
+                                <TextBlock Grid.Column="3" Classes="head num" Text="Bytes"/>
+                                <TextBlock Grid.Column="4" Classes="head num" Text="Sent"/>
+                                <TextBlock Grid.Column="5" Classes="head num" Text="Received"/>
+                            </Grid>
+                            <Border Grid.Row="1" Classes="divider"/>
+                            <ListBox Grid.Row="2" Classes="rows" ItemsSource="{Binding Endpoints}"
+                                     AutomationProperties.Name="Endpoints">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="h:TrafficEndpoint">
+                                        <Grid Classes="trf" ColumnDefinitions="*, *, 68, 80, 80, 80">
+                                            <TextBlock Classes="addr" Text="{Binding Address}"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding NameText}" ToolTip.Tip="{Binding Name}"/>
+                                            <TextBlock Grid.Column="2" Classes="num" Text="{Binding PacketsText}"/>
+                                            <TextBlock Grid.Column="3" Classes="num addr" Text="{Binding BytesText}"/>
+                                            <TextBlock Grid.Column="4" Classes="num dim" Text="{Binding BytesOutText}"/>
+                                            <TextBlock Grid.Column="5" Classes="num dim" Text="{Binding BytesInText}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+
+                        <!-- what the packets were -->
+                        <Grid RowDefinitions="Auto, Auto, *" IsVisible="{Binding ShowProtocols}">
+                            <Grid Classes="trf" Margin="16,6,16,6" ColumnDefinitions="140, 80, 72, 96, 72, *">
+                                <TextBlock Classes="head" Text="Protocol"/>
+                                <TextBlock Grid.Column="1" Classes="head num" Text="Packets"/>
+                                <TextBlock Grid.Column="2" Classes="head num" Text="Share"/>
+                                <TextBlock Grid.Column="3" Classes="head num" Text="Bytes"/>
+                                <TextBlock Grid.Column="4" Classes="head num" Text="Share"/>
+                            </Grid>
+                            <Border Grid.Row="1" Classes="divider"/>
+                            <ListBox Grid.Row="2" Classes="rows" ItemsSource="{Binding Protocols}"
+                                     AutomationProperties.Name="Protocols">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <VirtualizingStackPanel/>
+                                    </ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate x:DataType="h:TrafficProtocol">
+                                        <Grid Classes="trf" ColumnDefinitions="140, 80, 72, 96, 72, *">
+                                            <TextBlock Classes="proto" Classes.names="{Binding ToneNames}"
+                                                       Classes.secure="{Binding ToneSecure}" Classes.control="{Binding ToneControl}"
+                                                       Text="{Binding Protocol}"/>
+                                            <TextBlock Grid.Column="1" Classes="num" Text="{Binding PacketsText}"/>
+                                            <TextBlock Grid.Column="2" Classes="num dim" Text="{Binding PacketShareText}"/>
+                                            <TextBlock Grid.Column="3" Classes="num addr" Text="{Binding BytesText}"/>
+                                            <TextBlock Grid.Column="4" Classes="num dim" Text="{Binding ByteShareText}"/>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+
+                        <!-- nothing to add up yet -->
+                        <TextBlock Classes="muted" IsHitTestVisible="False" IsVisible="{Binding ShowTrafficHint}" Text="{Binding TrafficHint}"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center"
+                                   TextWrapping="Wrap" MaxWidth="420" Margin="24"/>
+                    </Panel>
+                </Grid>
+                </DataTemplate></ctl:Deferred>
+
+                <Border Grid.Row="3" Classes="foot" IsVisible="{Binding Status, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                     <TextBlock Classes="footText" Classes.error="{Binding StatusIsError}" Text="{Binding Status}"/>
                 </Border>
             </Grid>

@@ -3,6 +3,7 @@ using System.Collections.Specialized;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Echoes.ViewModels;
+using Echoes.Views.Controls;
 
 namespace Echoes.Views;
 
@@ -13,9 +14,14 @@ public partial class CaptureView : UserControl
     // The table follows new packets while it shows the last one: scrolling up to read, or picking a packet, stops that;
     // back at the end it follows again.
     private bool _follow = true;
+    // Whether this page is really on screen: the traffic statistics are worked out only while someone is looking at them
+    // (a capture running behind another tab costs nothing).
+    private readonly ShownWatch _shown;
 
     public CaptureView()
     {
+        _shown = new ShownWatch(this);
+        _shown.Changed += shown => _vm?.SetPageShown(shown);
         InitializeComponent();
         PacketList.TemplateApplied += (_, e) =>
         {
@@ -39,6 +45,7 @@ public partial class CaptureView : UserControl
         {
             _vm.Appended += OnAppended;
             _vm.Rows.CollectionChanged += OnRowsChanged;
+            _vm.SetPageShown(_shown.IsShown);
         }
     }
 

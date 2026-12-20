@@ -89,6 +89,7 @@ public static class ToolCatalog
                 "Every packet on an interface as it passes, one line each",
                 "Filters as in tcpdump and Wireshark, or plain text",
                 "The selected packet's layers and bytes",
+                "Conversations, hosts, protocols and throughput of what is shown",
                 "Reads DNS names, TLS server names and HTTP requests",
                 "Saves pcap for Wireshark, CSV or text, and opens pcap files",
                 "On Windows with Npcap, or as administrator",
