@@ -123,7 +123,7 @@
             <SolidColorBrush x:Key="Seg.Hover" Color="#202024"/>
             <SolidColorBrush x:Key="Seg.Pressed" Color="#27272A"/>
 
-            <!-- nav on hover: the launcher's cards and the phone drawer; the chosen one is tinted with the accent, and in
+            <!-- nav on hover: the launcher's tools and the phone drawer; the chosen one is tinted with the accent, and in
                  the drawer marked by a bar at its start -->
             <SolidColorBrush x:Key="Nav.Hover" Color="#17171A"/>
             <SolidColorBrush x:Key="Nav.Pressed" Color="#1E1E22"/>
@@ -423,7 +423,7 @@
             <SolidColorBrush x:Key="Seg.Hover" Color="#E1E1E5"/>
             <SolidColorBrush x:Key="Seg.Pressed" Color="#D7D7DC"/>
 
-            <!-- nav on hover: the launcher's cards and the phone drawer; the chosen one is tinted with the accent, and in
+            <!-- nav on hover: the launcher's tools and the phone drawer; the chosen one is tinted with the accent, and in
                  the drawer marked by a bar at its start -->
             <SolidColorBrush x:Key="Nav.Hover" Color="#EDEDEF"/>
             <SolidColorBrush x:Key="Nav.Pressed" Color="#E4E4E7"/>

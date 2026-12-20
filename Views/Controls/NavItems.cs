@@ -32,8 +32,8 @@ public interface INavInfo
 
 /// <summary>
 /// A desktop tab: one tool instance (<see cref="Tool"/>; which of the tool's tabs it is, <see cref="InstanceId"/>; the
-/// settings it keeps, <see cref="Store"/>; its view-model once its page is built), or a new tab (no tool: the launcher).
-/// A tool's content is an empty host its page is built in the first time the tab is shown (ToolViews). Closing a tab
+/// settings it keeps, <see cref="Store"/>; its view-model once its page is built).
+/// Its content is an empty host its page is built in the first time the tab is shown (ToolViews). Closing a tab
 /// ends what runs in it (MainView).
 /// </summary>
 public class NavTabItem : TabItem
@@ -47,26 +47,24 @@ public class NavTabItem : TabItem
     public static readonly RoutedEvent<RoutedEventArgs> CloseRequestedEvent =
         RoutedEvent.Register<NavTabItem, RoutedEventArgs>(nameof(CloseRequested), RoutingStrategies.Bubble);
 
-    public NavTabItem(ToolInfo? tool, int instanceId, ToolStore? store)
+    public NavTabItem(ToolInfo tool, int instanceId, ToolStore store)
     {
         Tool = tool;
-        InstanceId = tool is null ? 0 : instanceId;
-        Store = tool is null ? null : store ?? ToolStore.Main;
-        Tag = tool?.Tag;
+        InstanceId = instanceId;
+        Store = store;
+        Tag = tool.Tag;
         Classes.Add("navtab");
-        // the tool's own colour, kept for ever (ToolCatalog.Hue): "hueTeal" picks the styles in MainView.axaml. A new
-        // tab has no tool and stays grey.
-        if (tool is not null) Classes.Add("hue" + ToolCatalog.Hue(tool.Tag));
-        if (tool is not null) Content = new Decorator();
+        // the tool's own colour, kept for ever (ToolCatalog.Hue): "hueTeal" picks the styles in MainView.axaml
+        Classes.Add("hue" + ToolCatalog.Hue(tool.Tag));
+        Content = new Decorator();
     }
 
-    /// <summary>The tool; null for a new tab.</summary>
-    public ToolInfo? Tool { get; }
+    public ToolInfo Tool { get; }
 
     /// <summary>0: the tool's first tab (its settings are the tool's own, as on the phone); else a further tab's id.</summary>
     public int InstanceId { get; }
 
-    public ToolStore? Store { get; }
+    public ToolStore Store { get; }
 
     /// <summary>The view-model of the tool's page, once built. The tab watches it for <see cref="State"/>.</summary>
     public object? ViewModel
@@ -211,13 +209,8 @@ public class NavTabItem : TabItem
     /// <summary>The shell's watch on <see cref="Store"/> for the tab's label, removed when the tab closes.</summary>
     public Action<string>? SubjectWatch { get; set; }
 
-    public bool IsNewTab => Tool is null;
-
-    /// <summary>The tab in the saved list: "PING" (the tool's first tab), "PING#7" (a further one) or "NEW".</summary>
-    public string SaveKey => Tool is null ? NewTabKey
-        : InstanceId == 0 ? Tool.Tag : Tool.Tag + "#" + InstanceId.ToString(CultureInfo.InvariantCulture);
-
-    public const string NewTabKey = "NEW";
+    /// <summary>The tab in the saved list: "PING" (the tool's first tab) or "PING#7" (a further one).</summary>
+    public string SaveKey => InstanceId == 0 ? Tool.Tag : Tool.Tag + "#" + InstanceId.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The tool's 24-unit glyph (Assets/ToolIcons.axaml), drawn at the start of the tab.</summary>
     public Geometry? Glyph { get => GetValue(GlyphProperty); set => SetValue(GlyphProperty, value); }
@@ -262,8 +255,7 @@ public class NavTabItem : TabItem
 }
 
 /// <summary>
-/// The desktop shell's TabControl. Unlike a plain one it may have nothing selected for a moment (the shell always keeps
-/// one tab: a new tab when the last one closes).
+/// The desktop shell's TabControl. Unlike a plain one it may have nothing selected: the launcher is the page then.
 /// </summary>
 public class ShellTabControl : TabControl
 {
@@ -684,8 +676,8 @@ public sealed class TabStripPanel : Panel
 
 /// <summary>
 /// The top bar's tabs and the + after them: the tabs get the bar's width less the +'s on every row (so the + always fits
-/// after the last tab), and the + sits right after the last tab, on the last row. The tabs stand on the bar's bottom
-/// edge.
+/// after the last tab), and the + sits right after the last tab, on the last row; with no tab open it is alone at the
+/// start of the bar, as high as it would be beside one. The tabs stand on the bar's bottom edge.
 /// </summary>
 public sealed class TabBarPanel : Panel
 {
@@ -705,6 +697,12 @@ public sealed class TabBarPanel : Panel
     {
         if (Children.Count < 2) return base.ArrangeOverride(finalSize);
         Control tabs = Children[0], plus = Children[1];
+        if (tabs.DesiredSize.Height <= 0)   // no tab open
+        {
+            tabs.Arrange(default);
+            plus.Arrange(new Rect(0, Math.Max(0, finalSize.Height - plus.DesiredSize.Height), plus.DesiredSize.Width, plus.DesiredSize.Height));
+            return finalSize;
+        }
         double top = Math.Max(0, finalSize.Height - tabs.DesiredSize.Height);
         tabs.Arrange(new Rect(0, top, tabs.DesiredSize.Width, tabs.DesiredSize.Height));
         var strip = Strip;

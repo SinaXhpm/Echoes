@@ -41,10 +41,9 @@ public partial class MainWindow : Window
     }
 
     // The window opens 828 x 607: every tool's page fits there without scrolling (the tools sit in a top bar, so the
-    // page has the full width), and so does a new tab's launcher, with its search box and every card (its cards are
-    // compact for that). Its edges resize it. No maximize (MainView hides the greyed-out full-screen button Avalonia
-    // draws beside the caption buttons, and keeps their width free at the end of the top bar). On a screen shorter
-    // than 607 it opens at the work area's height instead.
+    // page has the full width), and so does the launcher, with every tool in it. Its edges resize it. No maximize
+    // (MainView hides the greyed-out full-screen button Avalonia draws beside the caption buttons, and keeps their width
+    // free at the end of the top bar). On a screen shorter than 607 it opens at the work area's height instead.
     protected override void OnOpened(EventArgs e)
     {
         base.OnOpened(e);

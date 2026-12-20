@@ -22,7 +22,7 @@ public enum TargetKind
 
 /// <summary>
 /// What the launcher made of what was typed: its kind, and the pieces the tools ask for (the host on its own, the port
-/// where one was given, the whole URL). Read once per keystroke (<see cref="Read"/>), then every tool on the board asks
+/// where one was given, the whole URL). Read once per keystroke (<see cref="Read"/>), then every tool in the launcher says
 /// what it would do with it (<see cref="Verb"/>) and, when it is opened, what it is handed (<see cref="For"/>).
 /// </summary>
 /// <param name="Text">What was typed, trimmed: what a tool that parses addresses itself is handed.</param>
@@ -36,8 +36,8 @@ public readonly record struct Target(TargetKind Kind, string Host, int Port, str
     /// <summary>Something a tool can be handed at all, a range included.</summary>
     public bool IsAddress => IsHost || Kind == TargetKind.Range;
 
-    /// <summary>The tool this kind of target calls for, where one stands out: Enter opens it, rather than the first tile
-    /// on the board that could use it.</summary>
+    /// <summary>The tool this kind of target calls for, where one stands out: Enter opens it, rather than the first one
+    /// that could use it.</summary>
     public string? Suggests => Kind switch
     {
         TargetKind.Host or TargetKind.Ip => "PING",
@@ -46,7 +46,7 @@ public readonly record struct Target(TargetKind Kind, string Host, int Port, str
         _ => null,
     };
 
-    /// <summary>What to call it under the box ("domain", "IP address" …).</summary>
+    /// <summary>What to call it ("domain", "IP address" …).</summary>
     public string Named => Kind switch
     {
         TargetKind.Host => "domain",
@@ -57,9 +57,9 @@ public readonly record struct Target(TargetKind Kind, string Host, int Port, str
     };
 
     /// <summary>
-    /// What was typed, as the board reads it. Anything with a space in it is a search (no address has one); a scheme or a
-    /// path makes a URL, a slashed address a range, and a name with a dot in it (or localhost) a host. Everything else is
-    /// words: a tool's name, or what you want to do.
+    /// What was typed, as the launcher reads it. Anything with a space in it is a search (no address has one); a scheme
+    /// or a path makes a URL, a slashed address a range, and a name with a dot in it (or localhost) a host. Everything
+    /// else is words: a tool's name, or what you want to do.
     /// </summary>
     public static Target Read(string? typed)
     {
@@ -91,23 +91,23 @@ public readonly record struct Target(TargetKind Kind, string Host, int Port, str
     }
 
     /// <summary>
-    /// What this tool would do with the target, for the line under its name on the board ("ping it"); null when the tool
-    /// has no use for it, and its tile dims. A tool is left out where the target is the wrong kind for it: only the port
-    /// scanner takes a whole range, and only cURL makes sense of a path.
+    /// What this tool would do with the target, in the word or two there is room for after its name ("open ports"); null
+    /// when the tool has no use for it, and its row dims. A tool is left out where the target is the wrong kind for it:
+    /// only the port scanner takes a whole range, and only cURL makes sense of a path.
     /// </summary>
     public string? Verb(string tag) => tag switch
     {
         "PING" when IsHost => "ping it",
-        "DOCTOR" when IsHost => "why it won't open",
-        "DNS" when IsHost => "look up records",
-        "SCANNER" when IsAddress => "scan its ports",
-        "CHECK-HOST" when IsHost => "check worldwide",
+        "DOCTOR" when IsHost => "why it fails",
+        "DNS" when IsHost => "records",
+        "SCANNER" when IsAddress => "open ports",
+        "CHECK-HOST" when IsHost => "worldwide",
         "MONITOR" when IsHost => "watch it",
-        "CURL" when IsHost => "send a request",
-        "TLS" when IsHost => "check the certificate",
+        "CURL" when IsHost => "request",
+        "TLS" when IsHost => "certificate",
         "IP INFO" when Kind is TargetKind.Ip or TargetKind.Host => "who owns it",
         "SSH" when Kind is TargetKind.Ip or TargetKind.Host => "connect",
-        "SOCKET" when IsHost => "open a socket",
+        "SOCKET" when IsHost => "connect",
         _ => null,
     };
 

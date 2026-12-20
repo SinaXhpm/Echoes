@@ -7,7 +7,6 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Chrome;
-using Avalonia.Controls.Documents;
 using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Shapes;
 using Avalonia.Input;
@@ -23,19 +22,20 @@ using Echoes.Views.Controls;
 namespace Echoes.Views;
 
 /// <summary>
-/// The desktop shell: a top bar of tabs, as in a browser, over the chosen tab's page. A tab is one tool, or a new tab,
-/// which shows the launcher: every tool as a card with what it does, and a (!) for the details. A tool that makes sense
-/// twice (Ping, DNS, cURL, SSH …, <see cref="ToolInfo.AllowsMany"/>) opens in as many tabs as you like, each with its own
-/// inputs (<see cref="ToolStore"/>); the others have one tab, and opening them again goes there. Closing a tab ends what
-/// runs in it (asking first while something runs). The open tabs come back at the next start, each with its inputs,
-/// nothing running.
+/// The desktop shell: a top bar of tabs, as in a browser, over the chosen tab's page. A tab is one tool, picked from the
+/// launcher (<see cref="ToolMenu"/>: every tool by its name). The + after the tabs drops the launcher down over the page;
+/// with no tab open, the launcher is the page. A tool that makes sense twice (Ping, DNS, cURL, SSH …,
+/// <see cref="ToolInfo.AllowsMany"/>) opens in as many tabs as you like, each with its own inputs
+/// (<see cref="ToolStore"/>); the others have one tab, and opening them again goes there. Closing a tab ends what runs in
+/// it (asking first while something runs). The open tabs come back at the next start, each with its inputs, nothing
+/// running.
 /// </summary>
 public partial class MainView : UserControl
 {
     public static readonly StyledProperty<bool> IsLauncherOpenProperty =
         AvaloniaProperty.Register<MainView, bool>(nameof(IsLauncherOpen));
 
-    /// <summary>The launcher is showing: the chosen tab is a new tab.</summary>
+    /// <summary>The launcher is the page: no tab is chosen.</summary>
     public bool IsLauncherOpen { get => GetValue(IsLauncherOpenProperty); set => SetValue(IsLauncherOpenProperty, value); }
 
     public static readonly StyledProperty<double> CaptionSpaceProperty =
@@ -53,7 +53,7 @@ public partial class MainView : UserControl
     // a name given to a tab: at most this long
     private const int MaxTabName = 40;
 
-    // Cmd on macOS, Ctrl elsewhere: new tab, close tab
+    // Cmd on macOS, Ctrl elsewhere: open a tool, close a tab
     private static readonly KeyModifiers Command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private long _useCounter;
@@ -76,24 +76,26 @@ public partial class MainView : UserControl
         {
             if (e.NameScope.Find<Button>("PART_NewTab") is { } plus)
             {
-                plus.Click += (_, _) => NewTab();
-                ToolTip.SetTip(plus, "New tab (" + (Command == KeyModifiers.Meta ? "⌘T" : "Ctrl+T") + ")");
+                _plus = plus;
+                plus.Click += (_, _) =>
+                {
+                    var keys = _keysBeforePress;
+                    _keysBeforePress = null;
+                    OpenLauncher(keys);
+                };
+                ToolTip.SetTip(plus, "Open a tool (" + (Command == KeyModifiers.Meta ? "⌘T" : "Ctrl+T") + ")");
             }
             if (e.NameScope.Find<Panel>("PART_TopBar") is { } bar)
             {
                 _topBar = bar;
                 bar.SizeChanged += (_, _) => FitLauncher();
+                // a press on the + takes the keyboard focus before its click comes: what had it is seen on the way in
+                bar.AddHandler(PointerPressedEvent, (_, e) => _keysBeforePress =
+                    e.Source is Visual on && _plus?.IsVisualAncestorOf(on) == true ? Focused : null, RoutingStrategies.Tunnel);
             }
         };
         // (the shell's own keys are watched on the window: OnAttachedToVisualTree)
-        // The search box: Enter, Escape and Down are its own before they are the text box's (Tunnel). The cards' arrow keys
-        // and typing are watched on their panel, inside the scroller (which takes the arrows for itself otherwise).
-        LauncherSearch.AddHandler(KeyDownEvent, OnSearchKeyDown, RoutingStrategies.Tunnel);
-        LauncherSearch.PropertyChanged += (_, e) => { if (e.Property == TextBox.TextProperty) FilterLauncher(); };
-        LauncherStack.AddHandler(KeyDownEvent, OnCardKeyDown);
-        LauncherStack.AddHandler(TextInputEvent, OnCardTextInput);
         RestoreTabs();
-        LauncherScroll.SizeChanged += (_, _) => LayoutLauncher();
         Loaded += async (s, e) =>
         {
             if (_strip is null && MainTabs.ItemsPanelRoot is TabStripPanel strip)
@@ -103,7 +105,7 @@ public partial class MainView : UserControl
             }
             ApplyTabSize(MainViewModel.SavedTabSize());   // the window's title bar too, now that there is one
             FitCaptionSpace();
-            FocusSearch();
+            FocusLauncher();
             if (DataContext is MainViewModel vm)
             {
                 await vm.CheckForUpdatesIfStale();
@@ -159,6 +161,7 @@ public partial class MainView : UserControl
         MainTabs.Classes.Set("tabsCompact", size == 0);
         MainTabs.Classes.Set("tabsLarge", size == 2);
         double bar = BarHeight(size);
+        if (_topBar is { } top) top.MinHeight = bar;   // with no tab open there is no row of tabs to give it its height
         if (Application.Current is { } app
             && !(app.Resources.TryGetValue("CaptionButtonHeight", out var held) && held is double h && h == bar))
             app.Resources["CaptionButtonHeight"] = bar;
@@ -193,12 +196,12 @@ public partial class MainView : UserControl
 
     // ---- tabs ----
 
-    private NavTabItem MakeTab(ToolInfo? tool, int instanceId)
+    private NavTabItem MakeTab(ToolInfo tool, int instanceId)
     {
-        var store = tool is null ? null : ToolStore.ForTab(instanceId);
-        var tab = new NavTabItem(tool, instanceId, store) { Glyph = Glyph(tool?.IconKey ?? "IcoTools") };
-        if (tool is not null && instanceId == 0 && _mainHosts.Remove(tool.Tag, out var host)) tab.Content = host;
-        if (tool?.SubjectKey is { } key && store is not null)
+        var store = ToolStore.ForTab(instanceId);
+        var tab = new NavTabItem(tool, instanceId, store) { Glyph = Glyph(tool.IconKey) };
+        if (instanceId == 0 && _mainHosts.Remove(tool.Tag, out var host)) tab.Content = host;
+        if (tool.SubjectKey is { } key)
         {
             // what the tab works on follows its last input ("Ping · 1.1.1.1"); the store may raise it off the UI thread
             tab.SubjectWatch = changed => { if (changed == key) Dispatcher.UIThread.Post(() => Label(tab)); };
@@ -211,20 +214,14 @@ public partial class MainView : UserControl
         return tab;
     }
 
-    // what runs in a tab changed: the launcher's dot for its tool follows
+    // what runs in a tab changed: the launcher's word for its tool follows
     private void OnTabStateChanged(object? sender, EventArgs e) => MarkLauncher();
 
     // "Ping", or "Ping · 1.1.1.1" once it has worked on something; the tooltip says it in full.
     private static void Label(NavTabItem tab)
     {
-        if (tab.Tool is not { } tool)
-        {
-            tab.Header = "New tab";
-            tab.Tip = "Pick a tool";
-            AutomationProperties.SetName(tab, "New tab");
-            return;
-        }
-        string? subject = tool.SubjectKey is { } key ? tab.Store?.PeekLast(key) : null;
+        var tool = tab.Tool;
+        string? subject = tool.SubjectKey is { } key ? tab.Store.PeekLast(key) : null;
         string? shown = Short(subject);
         string header = tab.CustomName ?? (shown is null ? tool.Header : tool.Header + " · " + shown);
         tab.Header = header;
@@ -249,9 +246,15 @@ public partial class MainView : UserControl
     {
         var profile = ProfileService.Instance;
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        // The chosen tab is saved as its place in the list. An entry that doesn't come back (a tool that is gone, a new tab
+        // an earlier build kept as "NEW") leaves the choice to the tab before it.
+        string? chosen = profile.GetSetting(TabKey);
+        if (!int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int chosenAt)) chosenAt = -1;
+        NavTabItem? pick = null;
+        int place = -1;
         foreach (var entry in (profile.GetSetting(TabsKey) ?? "").Split('|', StringSplitOptions.RemoveEmptyEntries))
         {
-            if (entry == NavTabItem.NewTabKey) { MainTabs.Items.Add(MakeTab(null, 0)); continue; }
+            place++;
             if (!seen.Add(entry)) continue;
             int hash = entry.IndexOf('#');
             if (ToolCatalog.Find(hash < 0 ? entry : entry[..hash]) is not { } tool) continue;
@@ -260,13 +263,14 @@ public partial class MainView : UserControl
                               || !int.TryParse(entry.AsSpan(hash + 1), NumberStyles.None, CultureInfo.InvariantCulture, out id)
                               || id <= 0))
                 continue;
-            MainTabs.Items.Add(MakeTab(tool, id));
+            var tab = MakeTab(tool, id);
+            MainTabs.Items.Add(tab);
+            if (place <= chosenAt) pick = tab;
             _nextInstance = Math.Max(_nextInstance, id + 1);
         }
         // the copies of tabs that aren't open any more (a crash between closing one and saving the list, a closed tab
         // that could have been reopened)
         ToolStore.RemoveOrphans(Tabs.Where(t => t.InstanceId > 0).Select(t => t.InstanceId).ToList());
-        if (MainTabs.ItemCount == 0) MainTabs.Items.Add(MakeTab(null, 0));
 
         // the names given to tabs, and the pinned ones: first, in their order
         var names = ReadNames(profile.GetSetting(NamesKey));
@@ -274,7 +278,6 @@ public partial class MainView : UserControl
                                          StringComparer.Ordinal);
         foreach (var tab in Tabs)
         {
-            if (tab.IsNewTab) continue;
             if (names.TryGetValue(tab.SaveKey, out var name))
             {
                 tab.CustomName = name;
@@ -289,14 +292,10 @@ public partial class MainView : UserControl
             foreach (var tab in order) MainTabs.Items.Add(tab);
         }
 
-        var tabs = Tabs.ToList();
-        string? chosen = profile.GetSetting(TabKey);
-        var pick = int.TryParse(chosen, NumberStyles.None, CultureInfo.InvariantCulture, out int at) && at < tabs.Count
-            ? tabs[at]
-            : tabs.FirstOrDefault(t => t.SaveKey == chosen) ?? tabs[0];   // an earlier build saved the tool's tag
-        pick.LastUsed = ++_useCounter;
+        pick ??= Tabs.FirstOrDefault(t => t.SaveKey == chosen) ?? Tabs.FirstOrDefault();   // an earlier build saved the tool's tag
+        if (pick is not null) pick.LastUsed = ++_useCounter;
         MainTabs.SelectedItem = pick;   // its page is built once the view-model is here (OnDataContextChanged)
-        IsLauncherOpen = pick.IsNewTab;
+        IsLauncherOpen = pick is null;
         _restored = true;
     }
 
@@ -306,8 +305,8 @@ public partial class MainView : UserControl
         var tabs = Tabs.ToList();
         string list = string.Join('|', tabs.Select(t => t.SaveKey));
         string chosen = Math.Max(0, Current is { } cur ? tabs.IndexOf(cur) : 0).ToString(CultureInfo.InvariantCulture);
-        string pins = string.Join('|', tabs.Where(t => t.IsPinned && !t.IsNewTab).Select(t => t.SaveKey));
-        string names = WriteNames(tabs.Where(t => !t.IsNewTab && t.CustomName is not null).Select(t => (t.SaveKey, t.CustomName!)));
+        string pins = string.Join('|', tabs.Where(t => t.IsPinned).Select(t => t.SaveKey));
+        string names = WriteNames(tabs.Where(t => t.CustomName is not null).Select(t => (t.SaveKey, t.CustomName!)));
         var profile = ProfileService.Instance;
         // the profile writes on any set: only when something really changed
         if (profile.GetSetting(TabsKey) != list || profile.GetSetting(TabKey) != chosen
@@ -351,39 +350,32 @@ public partial class MainView : UserControl
         return one.Length > MaxTabName ? one[..MaxTabName].TrimEnd() : one;
     }
 
-    private void NewTab()
-    {
-        var tab = MakeTab(null, 0);
-        MainTabs.Items.Add(tab);
-        MainTabs.SelectedItem = tab;
-    }
-
     /// <summary>Opens a tool as a hand-off or a script does: its most recently used tab, or a new one.</summary>
     public void OpenTool(string tag)
     {
         if (ToolCatalog.Find(tag) is { } tool) ShowTool(tool, null);
     }
 
-    // A tile on the board: the tool opens in the new tab it was picked in, ready to type in. It goes to its open tab when
-    // it has one, so a second pick doesn't quietly pile up tabs; with Ctrl (Cmd) held it opens another. A target typed on
-    // the board goes with it, into the box it belongs in.
-    private void OpenFromLauncher(ToolInfo tool, bool newTab = false)
+    // A tool picked in the launcher. It goes to its open tab when it has one, so a second pick doesn't quietly pile up
+    // tabs; asked for another (Ctrl, or Cmd, held), it gets one. A new tab goes to the end of the bar, where the + is. An
+    // address typed over the tools goes with it, into the box it belongs in.
+    private void OpenFromLauncher(ToolInfo tool, bool newTab = false, Target target = default)
     {
-        RecordRecent(tool);
+        _focusBefore = null;   // the keys go to the tool, not back to where they were
+        _drop?.Hide();
         var tab = TabFor(tool, reuseOpen: !newTab);
-        Place(tab, Current is { IsNewTab: true } blank ? blank : null);
-        HandTarget(tool, tab);
-        LauncherSearch.Text = string.Empty;   // the next new tab opens on a clean board
+        Place(tab, atEnd: true);
+        HandTarget(tool, tab, target);
         FocusPage(tab);
     }
 
-    // What the board's box held goes into the tool's own box where it can use it (ToolTarget, IToolTarget): Ping opens on
+    // What the launcher's box held goes into the tool's own box where it can use it (Target, IToolTarget): Ping opens on
     // the host, cURL on the URL, the scanner on the range. Nothing is run: the tool is left ready, as a pick always was.
-    private void HandTarget(ToolInfo tool, NavTabItem tab)
+    private void HandTarget(ToolInfo tool, NavTabItem tab, Target target)
     {
-        if (!_target.IsAddress || _vm is null || _target.Verb(tool.Tag) is null) return;
+        if (_vm is null || target.Verb(tool.Tag) is null) return;
         BuildPage(tab, _vm);
-        if (tab.ViewModel is IToolTarget takes) takes.TakeTarget(_target.For(tool.Tag));
+        if (tab.ViewModel is IToolTarget takes) takes.TakeTarget(target.For(tool.Tag));
     }
 
     // A tool picked in the launcher is about to be used: its first field takes the keys (Ping's host, DNS's domain, the
@@ -406,7 +398,7 @@ public partial class MainView : UserControl
     private void ShowTool(ToolInfo tool, Action<object>? apply)
     {
         var tab = TabFor(tool, reuseOpen: true);
-        Place(tab, Current is { IsNewTab: true } blank ? blank : null);
+        Place(tab);
         if (apply is null || _vm is null) return;
         BuildPage(tab, _vm);
         if (tab.ViewModel is { } model) apply(model);
@@ -416,29 +408,23 @@ public partial class MainView : UserControl
     // else a further tab, starting with its main input empty.
     private NavTabItem TabFor(ToolInfo tool, bool reuseOpen)
     {
-        var open = Tabs.Where(t => t.Tool?.Tag == tool.Tag).ToList();
+        var open = Tabs.Where(t => t.Tool.Tag == tool.Tag).ToList();
         if (open.Count > 0 && (reuseOpen || !tool.AllowsMany)) return open.MaxBy(t => t.LastUsed)!;
         if (!open.Any(t => t.InstanceId == 0)) return MakeTab(tool, 0);
         var tab = MakeTab(tool, _nextInstance++);
-        if (tool.SubjectKey is { } key) tab.Store!.StartFresh(key);
+        if (tool.SubjectKey is { } key) tab.Store.StartFresh(key);
         Label(tab);
         return tab;
     }
 
-    // Shows a tab: one in the bar already is chosen; a new one takes the place of the new tab it was picked from, or goes
-    // after the chosen tab (at the end when not chosen). The new tab it was picked from goes either way.
-    private void Place(NavTabItem tab, NavTabItem? replacing, bool select = true)
+    // Shows a tab: one in the bar already is chosen; a new one goes right after the chosen tab, or to the end of the bar
+    // (picked from the launcher, or not to be chosen).
+    private void Place(NavTabItem tab, bool atEnd = false, bool select = true)
     {
         var items = MainTabs.Items;
         if (!items.Contains(tab))
-        {
-            int at = replacing is not null ? items.IndexOf(replacing)
-                   : select && Current is { } cur ? items.IndexOf(cur) + 1
-                   : items.Count;
-            items.Insert(Math.Clamp(at, 0, items.Count), tab);
-        }
+            items.Insert(!atEnd && select && Current is { } cur ? items.IndexOf(cur) + 1 : items.Count, tab);
         if (select) MainTabs.SelectedItem = tab;
-        if (replacing is not null && !ReferenceEquals(replacing, tab)) items.Remove(replacing);
         SaveTabs();
         MarkLauncher();
     }
@@ -448,20 +434,20 @@ public partial class MainView : UserControl
     // pick from when no tabs were saved.
     private void ShowStarted(ToolInfo tool)
     {
-        if (Tabs.Any(t => t.Tool?.Tag == tool.Tag)) return;
+        if (Tabs.Any(t => t.Tool.Tag == tool.Tag)) return;
         var tab = MakeTab(tool, 0);
         tab.ViewModel = _vm?.MainTool(tool.Tag);   // it runs already: closing the tab asks first
-        Place(tab, null, select: false);
+        Place(tab, select: false);
     }
 
     private void Duplicate(NavTabItem source)
     {
-        if (source.Tool is not { AllowsMany: true } tool || source.Store is null) return;
+        if (source.Tool is not { AllowsMany: true } tool) return;
         // what the source has typed but not yet written goes into the copy too
         try { (source.ViewModel as IPendingSave)?.FlushPendingSave(); }
         catch (Exception ex) { CrashLog.Write("MainView.Duplicate", ex); }
         var tab = MakeTab(tool, _nextInstance++);
-        tab.Store!.CopyFrom(source.Store, tool.SubjectKey);
+        tab.Store.CopyFrom(source.Store, tool.SubjectKey);
         Label(tab);
         MainTabs.Items.Insert(MainTabs.Items.IndexOf(source) + 1, tab);
         MainTabs.SelectedItem = tab;
@@ -500,7 +486,7 @@ public partial class MainView : UserControl
     // Pinned: at the end of the pinned tabs; unpinned: right after them.
     private void SetPinned(NavTabItem tab, bool pinned)
     {
-        if (tab.IsNewTab || tab.IsPinned == pinned) return;
+        if (tab.IsPinned == pinned) return;
         int before = Tabs.Count(t => t.IsPinned);
         tab.IsPinned = pinned;
         MoveTab(tab, pinned ? before : before - 1);
@@ -512,7 +498,7 @@ public partial class MainView : UserControl
     // A double click on a tab (not on its close button) renames it.
     private void OnTabDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (sender is not NavTabItem tab || tab.IsNewTab) return;
+        if (sender is not NavTabItem tab) return;
         for (var v = e.Source as Visual; v is not null && !ReferenceEquals(v, tab); v = v.GetVisualParent())
             if (v is Button) return;
         e.Handled = true;
@@ -523,7 +509,6 @@ public partial class MainView : UserControl
     // the tool's own label, Escape leaves it as it was.
     private void Rename(NavTabItem tab)
     {
-        if (tab.IsNewTab) return;
         var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
         var box = new TextBox { Text = tab.CustomName ?? tab.Header as string ?? string.Empty, MaxLength = MaxTabName, Width = 240 };
         box.Classes.Add("field");
@@ -596,7 +581,7 @@ public partial class MainView : UserControl
             var c = _closed[^1];
             _closed.RemoveAt(_closed.Count - 1);
             if (ToolCatalog.Find(c.Tag) is not { } tool) continue;
-            var open = Tabs.FirstOrDefault(t => t.Tool?.Tag == c.Tag && (t.InstanceId == c.InstanceId || !tool.AllowsMany));
+            var open = Tabs.FirstOrDefault(t => t.Tool.Tag == c.Tag && (t.InstanceId == c.InstanceId || !tool.AllowsMany));
             if (open is not null)
             {
                 MainTabs.SelectedItem = open;
@@ -629,7 +614,7 @@ public partial class MainView : UserControl
             return;
         }
         string text = busy.Count == 1
-            ? busy[0].Tool!.Title + " is running. Stop it and close" + (tabs.Count > 1 ? " the tabs?" : "?")
+            ? busy[0].Tool.Title + " is running. Stop it and close" + (tabs.Count > 1 ? " the tabs?" : "?")
             : busy.Count + " tabs are running. Stop them and close?";
         var at = busy.Count == 1 && tabs.Count == 1 ? busy[0] : anchor;
         Confirm(at, text, "Stop and close", () => CloseTabs(tabs));
@@ -641,16 +626,10 @@ public partial class MainView : UserControl
         var all = Tabs.ToList();
         if (Current is { } cur && closing.Contains(cur))
         {
-            // the chosen tab goes: the next one that stays, else the nearest on its left, else a new tab
+            // the chosen tab goes: the next one that stays, else the nearest on its left, else none (the launcher)
             int at = all.IndexOf(cur);
-            var next = all.Skip(at + 1).FirstOrDefault(t => !closing.Contains(t))
-                       ?? all.Take(at).LastOrDefault(t => !closing.Contains(t));
-            if (next is null)
-            {
-                next = MakeTab(null, 0);
-                items.Add(next);
-            }
-            MainTabs.SelectedItem = next;
+            MainTabs.SelectedItem = all.Skip(at + 1).FirstOrDefault(t => !closing.Contains(t))
+                                    ?? all.Take(at).LastOrDefault(t => !closing.Contains(t));
         }
         foreach (var tab in closing)
         {
@@ -658,7 +637,7 @@ public partial class MainView : UserControl
             int index = items.IndexOf(tab);
             End(tab);
             items.Remove(tab);
-            if (tab.Tool is { } tool) Remember(new ClosedTab(tool.Tag, tab.InstanceId, index, tab.IsPinned, tab.CustomName));
+            Remember(new ClosedTab(tab.Tool.Tag, tab.InstanceId, index, tab.IsPinned, tab.CustomName));
         }
         SaveTabs();
         MarkLauncher();
@@ -669,7 +648,7 @@ public partial class MainView : UserControl
     // again.
     private void End(NavTabItem tab)
     {
-        if (tab.SubjectWatch is { } watch && tab.Store is { } store) store.LastChanged -= watch;
+        if (tab.SubjectWatch is { } watch) tab.Store.LastChanged -= watch;
         tab.ContextRequested -= OnTabContextRequested;
         tab.DoubleTapped -= OnTabDoubleTapped;
         tab.StateChanged -= OnTabStateChanged;
@@ -678,13 +657,12 @@ public partial class MainView : UserControl
         catch (Exception ex) { CrashLog.Write("MainView.CloseTab", ex); }
         // the tab stops watching its view-model (a first tab's lives on in MainViewModel, and would keep the tab alive)
         tab.ViewModel = null;
-        if (tab.Tool is not { } tool) return;
         if (tab.InstanceId == 0)
         {
             if (tab.Content is Decorator host)
             {
                 tab.Content = null;
-                _mainHosts[tool.Tag] = host;
+                _mainHosts[tab.Tool.Tag] = host;
             }
             return;
         }
@@ -734,13 +712,10 @@ public partial class MainView : UserControl
         var others = all.Where(t => !ReferenceEquals(t, tab) && !t.IsPinned).ToList();
         var after = all.Skip(all.IndexOf(tab) + 1).Where(t => !t.IsPinned).ToList();
         var menu = new ContextMenu();
-        menu.Items.Add(MenuEntry("New tab", new KeyGesture(Key.T, Command), NewTab));
+        menu.Items.Add(MenuEntry("Open a tool…", new KeyGesture(Key.T, Command), () => OpenLauncher()));
         if (tab.Tool is { AllowsMany: true }) menu.Items.Add(MenuEntry("Duplicate", null, () => Duplicate(tab)));
-        if (!tab.IsNewTab)
-        {
-            menu.Items.Add(MenuEntry(tab.IsPinned ? "Unpin tab" : "Pin tab", null, () => SetPinned(tab, !tab.IsPinned)));
-            menu.Items.Add(MenuEntry("Rename…", null, () => Rename(tab)));
-        }
+        menu.Items.Add(MenuEntry(tab.IsPinned ? "Unpin tab" : "Pin tab", null, () => SetPinned(tab, !tab.IsPinned)));
+        menu.Items.Add(MenuEntry("Rename…", null, () => Rename(tab)));
         menu.Items.Add(new Separator());
         menu.Items.Add(MenuEntry("Close", new KeyGesture(Key.W, Command), () => RequestClose(tab)));
         var closeOthers = MenuEntry("Close other tabs", null, () => RequestClose(others, tab));
@@ -767,15 +742,14 @@ public partial class MainView : UserControl
     {
         base.OnPropertyChanged(change);
         if (change.Property != IsLauncherOpenProperty || !change.GetNewValue<bool>()) return;
-        BuildLauncher();
-        MarkLauncher();
-        LauncherSearch.Text = string.Empty;   // a new tab starts with every tool showing
-        FocusSearch();
+        if (_pageMenu is null) LauncherFrame.Child = _pageMenu = MakeMenu(page: true);
+        _pageMenu.Start(OpenTools());
+        FocusLauncher();
     }
 
-    // The shell's keys are watched on the window, not on this view: while nothing has the keyboard focus (a tool just
-    // opened from the launcher, whose card went with it; a restored tab at start, before a click) a key is raised on the
-    // window itself and never passes through the view, and Ctrl+T, Ctrl+W and the rest did nothing.
+    // The shell's keys are watched on the window, not on this view: while nothing has the keyboard focus (a tool with no
+    // field, just opened from the launcher; a restored tab at start, before a click) a key is raised on the window itself
+    // and never passes through the view, and Ctrl+T, Ctrl+W and the rest did nothing.
     private TopLevel? _keysFrom;
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
@@ -792,10 +766,10 @@ public partial class MainView : UserControl
         base.OnDetachedFromVisualTree(e);
     }
 
-    // Ctrl+T (⌘T) a new tab, Ctrl+Shift+T reopens the last one closed, Ctrl+W (⌘W) closes the chosen one, Ctrl+Tab /
+    // Ctrl+T (⌘T) the launcher, Ctrl+Shift+T reopens the last one closed, Ctrl+W (⌘W) closes the chosen one, Ctrl+Tab /
     // Ctrl+Shift+Tab walk the tabs in bar order,
     // Ctrl+1 … Ctrl+8 (⌘1 …) go to that tab and Ctrl+9 to the last one, Ctrl+Shift+PageUp / PageDown move the chosen tab
-    // one place left / right, as in a browser; Escape on a new tab goes back to the tab before it. Not inside the SSH
+    // one place left / right, as in a browser. They work from the launcher's drop-down too. Not inside the SSH
     // terminal, where a shell uses those keys (the terminal pane only: from the SSH tool's host, user and other fields
     // they work as anywhere).
     private void OnShellKeyDown(object? sender, KeyEventArgs e)
@@ -803,17 +777,9 @@ public partial class MainView : UserControl
         if (IsAboutOpen()) return;
         bool inTerminal = e.Source is Visual source
                           && source.FindAncestorOfType<SshView>(includeSelf: true) is { } ssh && ssh.IsTerminal(source);
-        if (e.Key == Key.Escape && Current is { IsNewTab: true } blank && MainTabs.ItemCount > 1)
+        if (e.KeyModifiers == Command && e.Key == Key.T && !inTerminal)
         {
-            var back = Tabs.Where(t => !ReferenceEquals(t, blank)).MaxBy(t => t.LastUsed);
-            MainTabs.SelectedItem = back;
-            MainTabs.Items.Remove(blank);
-            SaveTabs();
-            e.Handled = true;
-        }
-        else if (e.KeyModifiers == Command && e.Key == Key.T && !inTerminal)
-        {
-            NewTab();
+            OpenLauncher();
             e.Handled = true;
         }
         else if (e.KeyModifiers == (Command | KeyModifiers.Shift) && e.Key == Key.T && !inTerminal)
@@ -853,580 +819,111 @@ public partial class MainView : UserControl
 
     // ---- launcher ----
 
-    // profile keys: the tools pinned to the top of the launcher and the ones opened last, both '|'-separated tags
-    private const string LauncherPinsKey = "launcher.pinned", LauncherRecentKey = "launcher.recent";
+    // the drop-down's menu, and what its frame adds (10 and a hairline on each side)
+    private const double LauncherWidth = 620, LauncherFrameWidth = 22;
 
-    /// <summary>One tile on the board: the tool it opens, the pieces of it that change as the box is typed in (the name
-    /// carries the found words, the line under it what the tool would do with a target, the key cap what Alt opens) and
-    /// the pill that says it has a tab.</summary>
-    private sealed record LaunchCard(ToolInfo Tool, Panel Tile, Button Card, TextBlock Name, TextBlock Verb,
-                                     Border KeyCap, TextBlock KeyText, TextBlock OpenText);
+    private Button? _plus;
+    private ToolMenu? _dropMenu, _pageMenu;    // the drop-down's menu and the page's, each made the first time it shows
+    private Flyout? _drop;
+    private IInputElement? _keysBeforePress;   // what had the keyboard focus before a press on the +
+    private IInputElement? _focusBefore;       // ... and before the launcher dropped down
 
-    private readonly List<LaunchCard> _tiles = new();
-    private readonly List<(TextBlock Heading, List<Panel> Tiles)> _groups = new();
-    private readonly List<LaunchCard> _hits = new();   // the tiles Alt+1 … Alt+9 open, in the order they lie on the page
-    private List<string> _pins = new(), _recent = new();
-    private bool _prefsRead, _quickDirty = true;
-    private string[] _words = Array.Empty<string>();
-    private Target _target = Target.None;              // what the box holds, when it is a thing to work on
-    private KeyModifiers _clickMods;                   // what was held on the click a tile is about to answer
-    private ToolInfo? _bestMatch;
+    private IInputElement? Focused => TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement();
 
-    // The pinned and recently used lists, read once from the profile (tools that are gone are dropped).
-    private void EnsurePrefs()
+    private ToolMenu MakeMenu(bool page)
     {
-        if (_prefsRead) return;
-        _prefsRead = true;
-        var profile = ProfileService.Instance;
-        _pins = LauncherPrefs.Read(profile.GetSetting(LauncherPinsKey), LauncherPrefs.PinCap, Known);
-        _recent = LauncherPrefs.Read(profile.GetSetting(LauncherRecentKey), LauncherPrefs.RecentCap, Known);
-
-        static bool Known(string tag) => ToolCatalog.Find(tag) is not null;
-    }
-
-    // A heading and its cards per group, in catalog order, built the first time a new tab shows; LauncherPanel lays them
-    // out. The chips over them (pinned, recent) are built with them and again whenever either list changes.
-    private void BuildLauncher()
-    {
-        if (_tiles.Count == 0)
-        {
-            List<Panel>? tiles = null;
-            string? group = null;
-            foreach (var tool in ToolCatalog.All)
-            {
-                if (tiles is null || tool.Group != group)
-                {
-                    group = tool.Group;
-                    var heading = new TextBlock { Text = group };
-                    heading.Classes.Add("launchGroup");
-                    LauncherStack.Children.Add(heading);
-                    _groups.Add((heading, tiles = new List<Panel>()));
-                }
-                var card = MakeTile(tool);
-                LauncherStack.Children.Add(card.Tile);
-                tiles.Add(card.Tile);
-                _tiles.Add(card);
-            }
-        }
-        if (_quickDirty) BuildQuick();
-        LayoutLauncher();
-    }
-
-    // The cards fill the height the launcher has below its search box and its chips, when they fit in it with room to
-    // spare. While a search is typed they keep their own height: a page showing two cards would stretch them absurdly.
-    private void LayoutLauncher()
-    {
-        double height = LauncherScroll.Bounds.Height;
-        double quick = LauncherQuick.IsVisible ? Math.Max(LauncherQuick.Bounds.Height, LauncherQuick.DesiredSize.Height) : 0;
-        LauncherStack.FitHeight = height > 0 && _words.Length == 0
-            ? Math.Max(0, height - 10 - quick)
-            : double.PositiveInfinity;
-    }
-
-    // ---- launcher: pinned and recent ----
-
-    // The chips over the cards: the pinned tools, then the ones opened last (a pinned tool is left out of that row, it is
-    // already a click away). Nothing is drawn when both lists are empty, so a first start looks as it always did.
-    private void BuildQuick()
-    {
-        EnsurePrefs();
-        _quickDirty = false;
-        LauncherQuick.Children.Clear();
-        var recent = _recent.Where(tag => !_pins.Contains(tag, StringComparer.Ordinal)).ToList();
-        if (_pins.Count > 0) LauncherQuick.Children.Add(MakeChipRow("Pinned", _pins));
-        if (recent.Count > 0) LauncherQuick.Children.Add(MakeChipRow("Recent", recent));
-        LauncherQuick.IsVisible = LauncherQuick.Children.Count > 0 && _words.Length == 0;
-        LayoutLauncher();
-    }
-
-    private Control MakeChipRow(string label, IReadOnlyList<string> tags)
-    {
-        var text = new TextBlock { Text = label };
-        text.Classes.Add("launchRowLabel");
-        var chips = new WrapPanel();
-        foreach (string tag in tags)
-            if (ToolCatalog.Find(tag) is { } tool) chips.Children.Add(MakeChip(tool));
-        Grid.SetColumn(chips, 1);
-        return new Grid
-        {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-            Margin = new Thickness(0, 0, 0, 4),
-            Children = { text, chips },
-        };
-    }
-
-    private Button MakeChip(ToolInfo tool)
-    {
-        var name = new TextBlock { Text = tool.Title };
-        Grid.SetColumn(name, 1);
-        var chip = new Button
-        {
-            Content = new Grid
-            {
-                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
-                Children = { MakeBadge(tool, chip: true), name },
-            },
-        };
-        chip.Classes.Add("launchChip");
-        AutomationProperties.SetName(chip, tool.Title);
-        ToolTip.SetTip(chip, tool.Summary);
-        chip.AddHandler(PointerPressedEvent, OnPickPressed, RoutingStrategies.Tunnel);
-        chip.AddHandler(KeyDownEvent, OnPickKey, RoutingStrategies.Tunnel);
-        chip.Click += (_, _) => OpenPicked(tool);
-        chip.ContextFlyout = PinMenu(tool, chip);
-        return chip;
-    }
-
-    // The tool's glyph in its own color (ToolCatalog.Hue, as on its tab): the board's badge, the smaller chip one, or the
-    // middle size the details popover shows.
-    private Border MakeBadge(ToolInfo tool, bool chip = false, bool tile = false)
-    {
-        var glyph = new Avalonia.Controls.Shapes.Path { Data = Glyph(tool.IconKey) };
-        glyph.Classes.Add("ico");
-        var badge = new Border { Child = glyph, VerticalAlignment = VerticalAlignment.Center };
-        badge.Classes.Add("launchBadge");
-        if (chip) badge.Classes.Add("chip");
-        if (tile) badge.Classes.Add("tile");
-        badge.Classes.Add("hue" + ToolCatalog.Hue(tool.Tag));
-        return badge;
-    }
-
-    // Right-click a tile or a chip: read what the tool does, pin it over the board, or unpin it; a tool that opens in many
-    // tabs can be asked for a further one here too (the same as Ctrl+click on the tile).
-    private MenuFlyout PinMenu(ToolInfo tool, Control? anchor = null)
-    {
-        var pin = new MenuItem();
-        pin.Click += (_, _) => TogglePin(tool);
-        var menu = new MenuFlyout();
-        if (anchor is not null)
-        {
-            var about = new MenuItem { Header = "What " + tool.Title + " does" };
-            about.Click += (_, _) => ShowDetails(tool, anchor);
-            menu.Items.Add(about);
-        }
-        menu.Items.Add(pin);
-        if (tool.AllowsMany)
-        {
-            var another = new MenuItem { Header = "Open in a new tab" };
-            another.Click += (_, _) => OpenFromLauncher(tool, newTab: true);
-            menu.Items.Add(another);
-        }
-        menu.Opening += (_, _) =>
-        {
-            EnsurePrefs();
-            bool pinned = _pins.Contains(tool.Tag, StringComparer.Ordinal);
-            bool full = _pins.Count >= LauncherPrefs.PinCap;
-            pin.Header = pinned ? "Unpin" : full ? "Pin (the row is full)" : "Pin to the top";
-            pin.IsEnabled = pinned || !full;
-        };
+        var menu = new ToolMenu { IsPage = page };
+        menu.Picked += pick => OpenFromLauncher(pick.Tool, pick.NewTab, pick.Target);
         return menu;
     }
 
-    private void TogglePin(ToolInfo tool)
+    // The + and Ctrl+T: the launcher drops down under the +, over the page, which stays as it is. The same again, Escape or
+    // a click elsewhere closes it, and the keyboard goes back to what had it (the one given, else the one that has it
+    // now). With no tab chosen the launcher is the page already, and its box takes the keyboard.
+    private void OpenLauncher(IInputElement? keys = null)
     {
-        EnsurePrefs();
-        var next = LauncherPrefs.TogglePin(_pins, tool.Tag, out _);
-        if (next.SequenceEqual(_pins, StringComparer.Ordinal)) return;
-        _pins = next;
-        ProfileService.Instance.SetSetting(LauncherPinsKey, LauncherPrefs.Write(_pins));
-        QuickChanged();
+        if (IsLauncherOpen)
+        {
+            FocusLauncher();
+            return;
+        }
+        if (_drop is { IsOpen: true })
+        {
+            _drop.Hide();
+            return;
+        }
+        if (_topBar is not { } bar || _plus is not { } plus) return;
+        if (_drop is null)
+        {
+            _dropMenu = MakeMenu(page: false);
+            // a key pressed in a flyout doesn't come up to the window: the shell's own are watched here as well
+            _dropMenu.AddHandler(KeyDownEvent, OnShellKeyDown);
+            // it hangs from the bar, not from the +, so that closing it doesn't leave the focus on that button
+            _drop = new Flyout { Content = _dropMenu, Placement = PlacementMode.BottomEdgeAlignedLeft, VerticalOffset = 3 };
+            _drop.FlyoutPresenterClasses.Add("launcher");
+            _drop.Opened += (_, _) =>
+            {
+                plus.Classes.Add("down");
+                Dispatcher.UIThread.Post(_dropMenu.FocusBox, DispatcherPriority.Input);
+            };
+            _drop.Closed += (_, _) =>
+            {
+                plus.Classes.Remove("down");
+                GiveKeysBack();
+            };
+        }
+        _focusBefore = keys ?? Focused;
+        _dropMenu!.Start(OpenTools());
+        // its edge a little before the +'s, but always inside the window: further left, and narrower, where it has to be
+        const double edge = 8;
+        double room = bar.Bounds.Width - 2 * edge - LauncherFrameWidth;
+        _dropMenu.Width = Math.Min(LauncherWidth, room);
+        double at = (plus.TranslatePoint(default, bar)?.X ?? 0) - edge;
+        _drop.HorizontalOffset = Math.Max(edge, Math.Min(at, edge + room - _dropMenu.Width));
+        _drop.ShowAt(bar);
     }
 
-    // A tool that was opened goes to the front of the Recent row. Opening the same one again only moves it up, so the
-    // setting is written only when the row really changed.
-    private void RecordRecent(ToolInfo tool)
+    // The drop-down went without a pick: the field, or the SSH terminal, that had the keys gets them again, if it still
+    // shows (a tab chosen by its key, Ctrl+2, closes the launcher too).
+    private void GiveKeysBack()
     {
-        EnsurePrefs();
-        var next = LauncherPrefs.Touch(_recent, tool.Tag);
-        if (next.SequenceEqual(_recent, StringComparer.Ordinal)) return;
-        _recent = next;
-        ProfileService.Instance.SetSetting(LauncherRecentKey, LauncherPrefs.Write(_recent));
-        QuickChanged();
-    }
-
-    // The chips are built again, posted: a chip or a card is usually in the middle of answering the click that changed
-    // the rows, and clearing them under it would take the clicked control out of the tree. A launcher that isn't showing
-    // waits for the next one to open (BuildLauncher).
-    private void QuickChanged()
-    {
-        _quickDirty = true;
+        var before = _focusBefore;
+        _focusBefore = null;
+        if (before is null) return;
         Dispatcher.UIThread.Post(() =>
         {
-            if (_quickDirty && IsLauncherOpen) BuildQuick();
-        }, DispatcherPriority.Background);
+            if (before is InputElement { IsEffectivelyVisible: true } && !IsAboutOpen()) before.Focus();
+        }, DispatcherPriority.Input);
     }
 
-    // ---- launcher: the cards ----
-
-    // One tool on the board: its glyph in its own color, its name under it, and the line that says what it would do with
-    // what is in the box. What the tool is for is its tooltip now that the whole catalog is on one page; the (!) popover
-    // it used to have a button for is in the tile's own menu (PinMenu).
-    private LaunchCard MakeTile(ToolInfo tool)
-    {
-        var name = new TextBlock();
-        name.Classes.Add("launchTitle");
-        var verb = new TextBlock();
-        verb.Classes.Add("launchVerb");
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { MakeBadge(tool, tile: true), name, verb } };
-
-        var card = new Button { Content = stack };
-        card.Classes.Add("launchCard");
-        AutomationProperties.SetName(card, tool.Title);
-        AutomationProperties.SetHelpText(card, tool.Summary);
-        ToolTip.SetTip(card, tool.Summary);
-        card.AddHandler(PointerPressedEvent, OnPickPressed, RoutingStrategies.Tunnel);
-        card.AddHandler(KeyDownEvent, OnPickKey, RoutingStrategies.Tunnel);
-        card.Click += (_, _) => OpenPicked(tool);
-        card.ContextFlyout = PinMenu(tool, card);
-
-        var keyText = new TextBlock();
-        var keyCap = new Border { Child = keyText };
-        keyCap.Classes.Add("launchKey");
-
-        var openText = new TextBlock { Text = "Open" };
-        var openPill = new Border { Child = openText };
-        openPill.Classes.Add("launchOpen");
-
-        var tile = new Panel { Children = { card, keyCap, openPill } };
-        tile.Classes.Add("launchTile");
-        var made = new LaunchCard(tool, tile, card, name, verb, keyCap, keyText, openText);
-        WriteCard(made, Array.Empty<string>());
-        return made;
-    }
-
-    // What was held when a card or chip was clicked, or when Enter or Space picked it: Ctrl (Cmd) asks for a tab of its
-    // own. Button.Click says nothing about the keyboard, so it is taken on the way in and used by the click that follows.
-    private void OnPickPressed(object? sender, PointerPressedEventArgs e) => _clickMods = e.KeyModifiers;
-
-    private void OnPickKey(object? sender, KeyEventArgs e)
-    {
-        if (e.Key is Key.Enter or Key.Space) _clickMods = e.KeyModifiers;
-    }
-
-    private void OpenPicked(ToolInfo tool)
-    {
-        var held = _clickMods;
-        _clickMods = KeyModifiers.None;
-        OpenFromLauncher(tool, held.HasFlag(Command));
-    }
-
-    /// <summary>A tile's name, with the words a search found marked. Written again on every change to the box; with
-    /// nothing typed, or with a target in it, it is plain text.</summary>
-    private static void WriteCard(LaunchCard card, IReadOnlyList<string> words)
-    {
-        Mark(card.Name, card.Tool.Title, words);
-
-        static void Mark(TextBlock block, string text, IReadOnlyList<string> words)
-        {
-            block.Inlines ??= new InlineCollection();
-            block.Inlines.Clear();
-            if (words.Count == 0)
-            {
-                block.Text = text;
-                return;
-            }
-            // every place a word was found, so overlapping words make one marked stretch
-            var found = new bool[text.Length];
-            foreach (string word in words)
-                for (int at = text.IndexOf(word, StringComparison.OrdinalIgnoreCase); at >= 0;
-                     at = text.IndexOf(word, at + 1, StringComparison.OrdinalIgnoreCase))
-                    for (int i = at; i < at + word.Length && i < text.Length; i++) found[i] = true;
-            block.Text = null;
-            for (int start = 0; start < text.Length;)
-            {
-                int end = start;
-                while (end < text.Length && found[end] == found[start]) end++;
-                var run = new Run(text[start..end]);
-                if (found[start]) run.Classes.Add("hit");
-                block.Inlines.Add(run);
-                start = end;
-            }
-        }
-    }
-
-    // The (!) popover: what the tool does, its main features, what it is like, how its tabs work, and Open.
-    private void ShowDetails(ToolInfo tool, Control anchor)
-    {
-        var badge = MakeBadge(tool);
-        var title = new TextBlock { Text = tool.Title };
-        title.Classes.Add("infoTitle");
-        var summary = new TextBlock { Text = tool.Summary };
-        summary.Classes.Add("infoMuted");
-        var names = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Children = { title, summary } };
-        Grid.SetColumn(names, 1);
-        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*"), Children = { badge, names } };
-
-        var points = new StackPanel { Spacing = 5 };
-        foreach (var detail in tool.Details)
-        {
-            var mark = new TextBlock { Text = "•" };
-            mark.Classes.Add("infoPoint");
-            var said = new TextBlock { Text = detail };
-            said.Classes.Add("infoPoint");
-            Grid.SetColumn(said, 1);
-            points.Children.Add(new Grid { ColumnDefinitions = new ColumnDefinitions("14,*"), Children = { mark, said } });
-        }
-
-        var panel = new StackPanel { Spacing = 10, Width = 300, Children = { head, points } };
-        if (tool.SimilarTo is { } similar) panel.Children.Add(Muted("Similar to " + similar));
-        panel.Children.Add(Muted(tool.AllowsMany
-            ? "Opens in as many tabs as you like, each with its own inputs."
-            : "Has one tab: opening it again goes there."));
-        var open = new Button { Content = "Open", HorizontalAlignment = HorizontalAlignment.Right };
-        open.Classes.Add("primary");
-        panel.Children.Add(open);
-
-        var flyout = new Flyout { Content = panel, Placement = PlacementMode.BottomEdgeAlignedRight };
-        open.Click += (_, _) =>
-        {
-            flyout.Hide();
-            OpenFromLauncher(tool);
-        };
-        flyout.ShowAt(anchor);
-
-        static TextBlock Muted(string text)
-        {
-            var block = new TextBlock { Text = text };
-            block.Classes.Add("infoMuted");
-            return block;
-        }
-    }
-
-    // A tool with a tab says so on its card: "Open", or how many tabs it has, in the color of what runs in them (the most
-    // pressing one: down, then waiting, then running) as the tabs show it. Clicking such a card goes to that tab.
-    private void MarkLauncher()
-    {
-        if (_tiles.Count == 0) return;
-        var open = new Dictionary<string, (ToolState State, int Tabs)>(StringComparer.Ordinal);
-        foreach (var tab in Tabs)
-        {
-            if (tab.Tool is not { } tool) continue;
-            open.TryGetValue(tool.Tag, out var seen);
-            open[tool.Tag] = (seen.Tabs > 0 && seen.State > tab.State ? seen.State : tab.State, seen.Tabs + 1);
-        }
-        foreach (var card in _tiles)
-        {
-            bool has = open.TryGetValue(card.Tool.Tag, out var seen);
-            card.Tile.Classes.Set("open", has);
-            card.Tile.Classes.Set("running", has && seen.State == ToolState.Running);
-            card.Tile.Classes.Set("waiting", has && seen.State == ToolState.Waiting);
-            card.Tile.Classes.Set("down", has && seen.State == ToolState.Down);
-            if (has) card.OpenText.Text = seen.Tabs > 1 ? seen.Tabs + " tabs" : "Open";
-        }
-    }
-
-    // ---- launcher: search and keys ----
-
-    // A new tab is for picking a tool: the search box takes the keys, so typing finds one at once. Posted, like the About
-    // box's focus: after the launcher is laid out, and after a click on + has put the focus on that button.
-    private void FocusSearch()
+    // With the launcher as the page its box takes the keys, so typing finds a tool at once. Posted, like the About box's
+    // focus: after the page is laid out.
+    private void FocusLauncher()
     {
         if (!IsLauncherOpen) return;
         Dispatcher.UIThread.Post(() =>
         {
-            if (IsLauncherOpen && !IsAboutOpen()) LauncherSearch.Focus();
+            if (IsLauncherOpen && !IsAboutOpen()) _pageMenu?.FocusBox();
         }, DispatcherPriority.Background);
     }
 
-    // What the box holds, read on every keystroke (ToolTarget), and what the board makes of it. Nothing is ever hidden or
-    // moved: a tool that can use it says what it would do ("ping it"), or stays lit because the words found it; the rest
-    // fade where they stand. The first nine that answer take a key cap (Alt and that number opens one), and the first of
-    // them is the one Enter opens. With the box empty every tile is itself again and the chips are back.
-    private void FilterLauncher()
+    // The tools that have a tab say so in the launcher, in the one that shows (the other is told as it comes up).
+    private void MarkLauncher()
     {
-        if (_tiles.Count == 0) return;
-        string typed = (LauncherSearch.Text ?? string.Empty).Trim();
-        _target = Target.Read(typed);
-        _words = _target.Kind == TargetKind.Words ? typed.Split(' ', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>();
-
-        // what each tile would do with a target, or how well the words fit it
-        var verbs = new string?[_tiles.Count];
-        var scores = new int[_tiles.Count];
-        int answering = 0;
-        for (int i = 0; i < _tiles.Count; i++)
-        {
-            verbs[i] = _target.IsAddress ? _target.Verb(_tiles[i].Tool.Tag) : null;
-            scores[i] = _words.Length > 0 ? ToolCatalog.Match(_tiles[i].Tool, _words) : 0;
-            if (Answers(i)) answering++;
-        }
-
-        // What Enter opens: with a target, the tool its kind calls for (Target.Suggests), else the first that can use it;
-        // with words, the best match, a tie going to the first in board order.
-        int pick = -1;
-        for (int i = 0; i < _tiles.Count; i++)
-        {
-            if (!Answers(i)) continue;
-            if (_target.IsAddress)
-            {
-                if (pick < 0 || string.Equals(_tiles[i].Tool.Tag, _target.Suggests, StringComparison.Ordinal)) pick = i;
-            }
-            else if (pick < 0 || scores[i] > scores[pick]) pick = i;
-        }
-        _bestMatch = pick < 0 ? null : _tiles[pick].Tool;
-
-        // Nothing answers a search: the board stays as it is rather than fading whole, and the line under the box says so.
-        bool fade = answering > 0;
-        _hits.Clear();
-        for (int i = 0; i < _tiles.Count; i++)
-        {
-            var card = _tiles[i];
-            card.Tile.Classes.Set("dim", fade && !Answers(i));
-            card.Tile.Classes.Set("best", i == pick);
-            card.Verb.Text = verbs[i] ?? string.Empty;
-            WriteCard(card, _words);
-            bool numbered = fade && Answers(i) && _hits.Count < 9;
-            if (numbered) _hits.Add(card);
-            card.KeyCap.IsVisible = numbered;
-            if (numbered) card.KeyText.Text = _hits.Count.ToString(CultureInfo.InvariantCulture);
-        }
-
-        LauncherQuick.IsVisible = _target.Kind == TargetKind.None && LauncherQuick.Children.Count > 0;
-        LauncherHint.IsVisible = _bestMatch is not null;
-        LauncherHint.Text = _bestMatch is null ? null
-            : _target.IsAddress ? "Enter opens " + _bestMatch.Title + " with it"
-            : _hits.Count > 1 ? "Enter opens " + _bestMatch.Title + "  ·  Alt+1…9"   // the key caps on the tiles
-            : "Enter opens " + _bestMatch.Title;
-        SayTarget(typed, answering);
-        LayoutLauncher();
-
-        bool Answers(int i) => _target.IsAddress ? verbs[i] is not null : scores[i] > 0;
+        var menu = IsLauncherOpen ? _pageMenu : _drop is { IsOpen: true } ? _dropMenu : null;
+        menu?.ShowOpen(OpenTools());
     }
 
-    // The line under the box: what the box's text was taken for and how many tools can use it (with, where the history
-    // knows it, the last tool it was typed into), or why a search finds nothing. Nothing is looked up or resolved here:
-    // it says only what the app already knows.
-    private void SayTarget(string typed, int answering)
+    // How many tabs each open tool has, and what runs in them: the most pressing (down, then waiting, then running).
+    private Dictionary<string, (ToolState State, int Tabs)> OpenTools()
     {
-        string? said = null, kind = null;
-        if (_target.IsAddress)
+        var open = new Dictionary<string, (ToolState State, int Tabs)>(StringComparer.Ordinal);
+        foreach (var tab in Tabs)
         {
-            kind = _target.Named;
-            said = answering == 1 ? "1 tool can use it" : answering + " tools can use it";
-            if (LastUsedIn(_target.Text) is { } before) said += "  ·  you had it in " + before;
+            open.TryGetValue(tab.Tool.Tag, out var seen);
+            open[tab.Tool.Tag] = (seen.Tabs > 0 && seen.State > tab.State ? seen.State : tab.State, seen.Tabs + 1);
         }
-        else if (_words.Length > 0 && answering == 0)
-        {
-            said = "No tool answers “" + typed + "”. Try what you want to do: ports, certificate, speed.";
-        }
-        LauncherKind.IsVisible = kind is not null;
-        LauncherKindText.Text = kind;
-        LauncherSaid.Text = said;
-        LauncherNote.IsVisible = said is not null;
-    }
-
-    // The tool this target was last typed into, where one of them has it in its history (ToolInfo.SubjectKey).
-    private static string? LastUsedIn(string target)
-    {
-        foreach (var tool in ToolCatalog.All)
-        {
-            if (tool.SubjectKey is not { } key) continue;
-            foreach (string was in HistoryService.Instance.Get(key))
-                if (string.Equals(was, target, StringComparison.OrdinalIgnoreCase)) return tool.Title;
-        }
-        return null;
-    }
-
-    private IEnumerable<Button> ShownCards() => _tiles.Where(card => card.Tile.IsVisible).Select(card => card.Card);
-
-    // In the search box: Enter opens the best match (with Ctrl, or Cmd, in a tab of its own), Alt and a number the card
-    // carrying it, Escape empties the box (with it empty the shell's Escape applies: back to the tab before), Down goes
-    // to the first card.
-    private void OnSearchKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (TryNumberKey(e))
-        {
-            e.Handled = true;
-            return;
-        }
-        if (e.Key == Key.Enter && _bestMatch is { } tool && (e.KeyModifiers == KeyModifiers.None || e.KeyModifiers == Command))
-        {
-            e.Handled = true;
-            OpenFromLauncher(tool, e.KeyModifiers == Command);
-            return;
-        }
-        if (e.KeyModifiers != KeyModifiers.None) return;
-        if (e.Key == Key.Escape && !string.IsNullOrEmpty(LauncherSearch.Text))
-        {
-            e.Handled = true;
-            LauncherSearch.Text = string.Empty;
-        }
-        else if (e.Key == Key.Down && ShownCards().FirstOrDefault() is { } first)
-        {
-            e.Handled = true;
-            first.Focus(NavigationMethod.Directional);
-        }
-    }
-
-    // Alt and a number opens the card carrying that key cap (they show while a search is typed); with Ctrl (Cmd) held
-    // too, in a tab of its own.
-    private bool TryNumberKey(KeyEventArgs e)
-    {
-        if (!e.KeyModifiers.HasFlag(KeyModifiers.Alt) || e.Key is < Key.D1 or > Key.D9) return false;
-        int at = e.Key - Key.D1;
-        if (at >= _hits.Count) return false;
-        OpenFromLauncher(_hits[at].Tool, e.KeyModifiers.HasFlag(Command));
-        return true;
-    }
-
-    // On a card: the arrows walk the cards as they lie on the page (groups sit side by side, so the next card in the
-    // catalog isn't always the one to the right); up from the top row is the search box.
-    private void OnCardKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (TryNumberKey(e))
-        {
-            e.Handled = true;
-            return;
-        }
-        if (e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Left or Key.Right or Key.Up or Key.Down)) return;
-        if (e.Source is not Button from || !from.Classes.Contains("launchCard")) return;
-        var cards = ShownCards().ToList();
-        if (!cards.Contains(from)) return;
-        e.Handled = true;
-        InputElement? to = CardToward(cards, from, e.Key);
-        if (to is null && e.Key == Key.Up) to = LauncherSearch;
-        to?.Focus(NavigationMethod.Directional);
-    }
-
-    // The card next to this one that way: in the nearest row (column) that way, the one most in line with it.
-    private Button? CardToward(IReadOnlyList<Button> cards, Button from, Key way)
-    {
-        Point origin = Middle(from);
-        Button? best = null;
-        double bestAhead = double.MaxValue, bestAcross = double.MaxValue;
-        foreach (var card in cards)
-        {
-            if (ReferenceEquals(card, from)) continue;
-            Point at = Middle(card);
-            double ahead = way switch
-            {
-                Key.Left => origin.X - at.X,
-                Key.Right => at.X - origin.X,
-                Key.Up => origin.Y - at.Y,
-                _ => at.Y - origin.Y,
-            };
-            if (ahead < 1) continue;   // the same column (row), or the other way
-            double across = way is Key.Left or Key.Right ? Math.Abs(at.Y - origin.Y) : Math.Abs(at.X - origin.X);
-            if (ahead < bestAhead - 1 || (ahead <= bestAhead + 1 && across < bestAcross))
-            {
-                best = card;
-                bestAhead = Math.Min(bestAhead, ahead);
-                bestAcross = across;
-            }
-        }
-        return best;
-
-        Point Middle(Control c)
-            => c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), LauncherStack) ?? default;
-    }
-
-    // Typing with a card focused (after walking them with the arrows) goes on in the search box.
-    private void OnCardTextInput(object? sender, TextInputEventArgs e)
-    {
-        if (e.Source is TextBox || string.IsNullOrWhiteSpace(e.Text) || e.Text.Any(char.IsControl)) return;
-        e.Handled = true;
-        LauncherSearch.Text = (LauncherSearch.Text ?? string.Empty) + e.Text;
-        LauncherSearch.Focus();
-        LauncherSearch.CaretIndex = LauncherSearch.Text.Length;
+        return open;
     }
 
     // ---- pages ----
@@ -1464,19 +961,21 @@ public partial class MainView : UserControl
         if (!_restored) return;   // RestoreTabs sets the first selection itself
 
         var tab = Current;
-        if (tab is not null) tab.LastUsed = ++_useCounter;
-        IsLauncherOpen = tab is null || tab.IsNewTab;
-        FocusSearch();   // also from one new tab to the next (+ pressed on a new tab), where IsLauncherOpen stays as it is
+        _drop?.Hide();   // a tab chosen by its key while the launcher is down
+        IsLauncherOpen = tab is null;
         SaveTabs();
-        if (tab?.Tool is not { } tool || _vm is null) return;
+        if (tab is null) return;
+        tab.LastUsed = ++_useCounter;
+        if (_vm is null) return;
         BuildPage(tab, _vm);
-        ToolViews.RefreshAfterRender(_vm, tool.Tag, "MainView.TabRefresh", tab.ViewModel, tab.SaveKey);
+        ToolViews.RefreshAfterRender(_vm, tab.Tool.Tag, "MainView.TabRefresh", tab.ViewModel, tab.SaveKey);
         (tab.ViewModel as CurlViewModel)?.MarkCurrentSaved();
     }
 
     private void BuildPage(NavTabItem tab, MainViewModel vm)
     {
-        if (tab.Tool is not { } tool || tab.Content is not Decorator host) return;
+        if (tab.Content is not Decorator host) return;
+        var tool = tab.Tool;
         if (host.Child is null)
         {
             if (tool.Tag == "DATA")

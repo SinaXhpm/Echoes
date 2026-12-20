@@ -6,7 +6,7 @@ namespace Echoes.Views.Controls;
 /// <summary>
 /// One desktop tool: its id (the nav tag both shells and the tool views key on), the launcher group it sits in, the tab's
 /// label (<see cref="Header"/>), its name and one-line description (<see cref="Title"/>, <see cref="Summary"/>: the
-/// launcher card), its glyph (a key in Assets/ToolIcons.axaml), and the details its (!) popover lists.
+/// launcher's), its glyph (a key in Assets/ToolIcons.axaml), and the details its right-click menu shows.
 /// <see cref="AllowsMany"/>: the tool can run in several tabs at once, each with its own inputs (ToolStore).
 /// <see cref="SubjectKey"/>: the history key whose last value is what the tab works on ("Ping · 1.1.1.1"); a further tab
 /// starts with it empty.
@@ -279,8 +279,9 @@ public static class ToolCatalog
     /// <summary>
     /// How well a tool answers the launcher's search; 0 when it doesn't. Every word has to be found somewhere: in the
     /// tool's name, its line on what it does, the tools it stands in for ("dig" finds DNS, "nmap" the scanner), its
-    /// details or its group. A name that starts with the word counts most, then a later word of the name, then the
-    /// name anywhere, the similar tools, the description, and last the details and the group.
+    /// details or its group. The full name of a tool it stands in for counts most ("dig" is DNS, though DigitalOcean starts
+    /// with it), then a name that starts with the word, a later word of the name, the name anywhere, the start of a similar
+    /// tool's name, the description, and last the details and the group.
     /// </summary>
     public static int Match(ToolInfo tool, IReadOnlyList<string> words)
     {
@@ -297,6 +298,7 @@ public static class ToolCatalog
     private static int MatchWord(ToolInfo tool, string word)
     {
         const StringComparison Ignore = StringComparison.OrdinalIgnoreCase;
+        if (tool.SimilarTo?.Split(", ").Contains(word, StringComparer.OrdinalIgnoreCase) == true) return 110;
         if (tool.Title.StartsWith(word, Ignore) || tool.Header.StartsWith(word, Ignore)) return 100;
         if (StartsAWord(tool.Title, word) || StartsAWord(tool.Header, word)) return 80;
         if (tool.Title.Contains(word, Ignore) || tool.Header.Contains(word, Ignore)) return 60;

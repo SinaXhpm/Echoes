@@ -1,0 +1,157 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="Echoes.Views.Controls.ToolMenu">
+    <!-- Every tool, to pick one from: a box over three columns of names (a group under its heading in each, the last two
+         sharing one) and, in the corner the shorter columns leave, what the chosen tool does. The rows are made in code
+         (ToolMenu.axaml.cs) from ToolCatalog. The shell drops it down from the + of the tab bar, and shows it in the
+         middle of the page while no tab is open (MainView). -->
+
+    <UserControl.Styles>
+        <!-- a group's name over its tools -->
+        <Style Selector="TextBlock.menuGroup">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="LetterSpacing" Value="0.3"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+            <Setter Property="Margin" Value="7,6,0,3"/>
+        </Style>
+
+        <!-- A tool's row: [badge] name, and at its end what it would do with the address in the box, or that it has a tab.
+             One row is chosen at a time (.at), by the arrow keys or the pointer alike: Enter opens it and the corner tells
+             about it. A row never takes the focus, which stays in the box. -->
+        <Style Selector="Button.menuTool">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Padding" Value="6,0"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Sm}"/>
+            <Setter Property="HorizontalAlignment" Value="Stretch"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <!-- (the pointer chooses the row it moves over, so a row has no hover look of its own) -->
+        <Style Selector="Button.menuTool:pointerover /template/ ContentPresenter#PART_ContentPresenter, Button.menuTool:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+        </Style>
+        <Style Selector="Button.menuTool.at /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Nav.Selected}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Accent.Border}"/>
+        </Style>
+        <Style Selector="Button.menuTool.at:pressed /template/ ContentPresenter#PART_ContentPresenter">
+            <Setter Property="Background" Value="{DynamicResource Nav.SelectedHover}"/>
+        </Style>
+        <!-- a tool that has no use for what is in the box fades, where it stands -->
+        <Style Selector="Button.menuTool.dim">
+            <Setter Property="Opacity" Value="0.35"/>
+        </Style>
+
+        <!-- the glyph's badge, tinted with the tool's own color in code (ToolCatalog.Hue, as its tab's glyph); .large in
+             the details -->
+        <Style Selector="Border.menuBadge">
+            <Setter Property="Width" Value="20"/>
+            <Setter Property="Height" Value="20"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style Selector="Border.menuBadge > Path.ico">
+            <Setter Property="RenderTransform" Value="scale(0.5)"/>
+            <Setter Property="Margin" Value="-6"/>
+            <Setter Property="StrokeThickness" Value="2.6"/>
+        </Style>
+        <Style Selector="Border.menuBadge.large">
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Md}"/>
+        </Style>
+        <Style Selector="Border.menuBadge.large > Path.ico">
+            <Setter Property="RenderTransform" Value="scale(0.6667)"/>
+            <Setter Property="Margin" Value="-4"/>
+            <Setter Property="StrokeThickness" Value="2.3"/>
+        </Style>
+
+        <Style Selector="TextBlock.menuName">
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Primary}"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="9,0,0,0"/>
+        </Style>
+        <!-- the words a search found, in the names -->
+        <Style Selector="Run.hit">
+            <Setter Property="Foreground" Value="{DynamicResource Accent.Text}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+        <!-- the end of a row: the name is always whole, this takes the room that is left -->
+        <Style Selector="TextBlock.menuSaid">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource Text.Muted}"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            <Setter Property="Margin" Value="8,0,2,0"/>
+        </Style>
+        <Style Selector="TextBlock.menuSaid.verb">
+            <Setter Property="Foreground" Value="{DynamicResource Accent.Text}"/>
+        </Style>
+        <Style Selector="TextBlock.menuSaid.running">
+            <Setter Property="Foreground" Value="{DynamicResource Success}"/>
+        </Style>
+        <Style Selector="TextBlock.menuSaid.waiting">
+            <Setter Property="Foreground" Value="{DynamicResource Warning}"/>
+        </Style>
+        <Style Selector="TextBlock.menuSaid.down">
+            <Setter Property="Foreground" Value="{DynamicResource Danger}"/>
+        </Style>
+
+        <!-- the corner the shorter columns leave: what the chosen tool does -->
+        <Style Selector="Border.menuAbout">
+            <Setter Property="Background" Value="{DynamicResource Bg.Inset}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border.Subtle}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="{StaticResource Radius.Md}"/>
+            <Setter Property="Padding" Value="10,0"/>
+            <Setter Property="Margin" Value="0,8,0,0"/>
+            <Setter Property="MinHeight" Value="50"/>
+        </Style>
+        <Style Selector="Border.menuAbout TextBlock">
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+
+        <!-- the box: a 16px magnifier at its start, and at its end what Enter does (the box's own side padding is only
+             around its text: the glyph sits 10 from the edge and 8 before the text, the hint 10 from the other edge) -->
+        <Style Selector="Path.menuSearch">
+            <Setter Property="RenderTransform" Value="scale(0.6667)"/>
+            <Setter Property="Margin" Value="6,-4,-8,-4"/>
+            <Setter Property="StrokeThickness" Value="2.3"/>
+        </Style>
+    </UserControl.Styles>
+
+    <StackPanel>
+        <TextBox Name="Box" Classes="field" PlaceholderText="Find a tool, or type an address"
+                 AutomationProperties.Name="Find a tool, or type an address">
+            <TextBox.InnerLeftContent>
+                <Path Classes="ico menuSearch" Data="{StaticResource IcoScanner}"/>
+            </TextBox.InnerLeftContent>
+            <TextBox.InnerRightContent>
+                <TextBlock Name="Hint" FontSize="{StaticResource Font.Small}" Foreground="{DynamicResource Text.Muted}"
+                           VerticalAlignment="Center" MaxWidth="240" TextTrimming="CharacterEllipsis" Margin="8,0,10,0"/>
+            </TextBox.InnerRightContent>
+        </TextBox>
+        <Grid ColumnDefinitions="*,8,*,8,*" RowDefinitions="Auto,*" Margin="0,4,0,0">
+            <StackPanel Name="First" Grid.RowSpan="2"/>
+            <StackPanel Name="Second" Grid.Column="2"/>
+            <StackPanel Name="Third" Grid.Column="4"/>
+            <Border Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="3" Classes="menuAbout">
+                <StackPanel VerticalAlignment="Center" Spacing="3">
+                    <TextBlock Name="AboutTitle" FontSize="12" Foreground="{DynamicResource Text.Primary}"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Name="AboutMore" FontSize="11" Foreground="{DynamicResource Text.Muted}"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </StackPanel>
+</UserControl>

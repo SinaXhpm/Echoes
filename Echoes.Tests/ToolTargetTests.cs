@@ -2,7 +2,7 @@ using Echoes.Views.Controls;
 
 namespace Echoes.Tests;
 
-/// <summary>What the launcher's box makes of what was typed, and what each tile is told to do with it.</summary>
+/// <summary>What the launcher's box makes of what was typed, and what each tool says it would do with it.</summary>
 public class ToolTargetTests
 {
     private static Target Read(string typed) => Target.Read(typed);
@@ -121,23 +121,23 @@ public class ToolTargetTests
     }
 
     [Fact]
-    public void A_host_gives_every_tool_on_the_board_something_to_do()
+    public void A_host_gives_the_tools_that_take_one_something_to_do()
     {
         var host = Read("example.com");
         Assert.Equal("ping it", host.Verb("PING"));
-        Assert.Equal("look up records", host.Verb("DNS"));
-        Assert.Equal("scan its ports", host.Verb("SCANNER"));
+        Assert.Equal("records", host.Verb("DNS"));
+        Assert.Equal("open ports", host.Verb("SCANNER"));
         Assert.Equal("who owns it", host.Verb("IP INFO"));
         Assert.Equal("connect", host.Verb("SSH"));
-        Assert.Equal("check the certificate", host.Verb("TLS"));
+        Assert.Equal("certificate", host.Verb("TLS"));
     }
 
     [Fact]
     public void A_url_leaves_out_the_tools_that_only_take_a_host()
     {
         var url = Read("https://api.example.com/v1/status");
-        Assert.Equal("send a request", url.Verb("CURL"));
-        Assert.Equal("scan its ports", url.Verb("SCANNER"));
+        Assert.Equal("request", url.Verb("CURL"));
+        Assert.Equal("open ports", url.Verb("SCANNER"));
         Assert.Null(url.Verb("IP INFO"));
         Assert.Null(url.Verb("SSH"));
     }
@@ -146,13 +146,13 @@ public class ToolTargetTests
     public void A_range_is_for_the_scanner_alone()
     {
         var range = Read("10.0.0.0/8");
-        Assert.Equal("scan its ports", range.Verb("SCANNER"));
+        Assert.Equal("open ports", range.Verb("SCANNER"));
         foreach (var tool in ToolCatalog.All.Where(tool => tool.Tag != "SCANNER"))
             Assert.Null(range.Verb(tool.Tag));
     }
 
     [Fact]
-    public void Words_and_an_empty_box_put_no_line_under_any_tile()
+    public void Words_and_an_empty_box_give_no_tool_anything_to_say()
     {
         foreach (var tool in ToolCatalog.All)
         {
