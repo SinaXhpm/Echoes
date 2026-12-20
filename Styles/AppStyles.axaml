@@ -103,6 +103,11 @@
     <Style Selector="AutoCompleteBox">
         <Setter Property="TextInputOptions.ShowSuggestions" Value="False"/>
     </Style>
+    <!-- a click outside an open history list closes it AND reaches what it was aimed at (Start, another field): the list
+         used to swallow it, so a button next to a box just typed in needed a second click -->
+    <Style Selector="AutoCompleteBox /template/ Popup#PART_Popup">
+        <Setter Property="OverlayDismissEventPassThrough" Value="True"/>
+    </Style>
     <Style Selector="AutoCompleteBox.field">
         <Setter Property="MinHeight" Value="0"/>
     </Style>

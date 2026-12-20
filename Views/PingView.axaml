@@ -292,7 +292,7 @@
                 <Grid x:Name="TargetRow" helpers:Responsive.BreakWidth="300" ColumnDefinitions="*, Auto, Auto" RowDefinitions="Auto, Auto">
                     <TextBlock Classes="fieldLabel" Text="Host"/>
                     <TextBlock Grid.Column="1" Classes="fieldLabel" Text="Port" Margin="10,0,0,4" IsVisible="{Binding IsTcpMode}"/>
-                    <AutoCompleteBox Grid.Row="1" Grid.Column="0" Classes="field" x:Name="HostBox" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Host" helpers:InputAssist.PasteButton="True"
+                    <AutoCompleteBox Grid.Row="1" Grid.Column="0" Classes="field" x:Name="HostBox" helpers:InputAssist.PasteMode="Host" helpers:InputAssist.PasteButton="True"
                                      helpers:InputAssist.PortTarget="{Binding PortTargetName}"
                                      Text="{Binding TargetHost}"
                                      ItemsSource="{Binding TargetHostHistory}"
@@ -308,7 +308,6 @@
                     <!-- TCP mode: the port to connect to. A pasted "host:port" or URL with a port fills it. -->
                     <TextBox Grid.Row="1" Grid.Column="1" x:Name="TcpPortBox" Classes="field mono" Width="72" Margin="8,0,0,0"
                              Text="{Binding TcpPortText}" PlaceholderText="443" MaxLength="5" TextInputOptions.ContentType="Digits"
-                             helpers:InputAssist.SelectAllOnFocus="True"
                              IsVisible="{Binding IsTcpMode}" IsEnabled="{Binding !IsPinging}"
                              ToolTip.Tip="TCP port to connect to (1-65535): 443 HTTPS, 80 HTTP, 22 SSH, 53 DNS"
                              AutomationProperties.Name="Port">

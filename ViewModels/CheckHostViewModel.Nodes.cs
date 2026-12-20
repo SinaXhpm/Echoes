@@ -82,7 +82,9 @@ public partial class CheckHostViewModel
 
     public ObservableCollection<CheckHostPickRegion> PickRegions { get; } = new();
     /// <summary>Headings (<see cref="CheckHostPickHeader"/>) and nodes (<see cref="CheckHostPickNode"/>), filtered.</summary>
-    public ObservableCollection<object> PickItems { get; } = new();
+    /// <summary>The nodes to pick from, region headers between them: filtering replaces the lot in one change, not one
+    /// per row (the catalog's hundred-odd nodes relaid out the list that many times on every keystroke in the filter).</summary>
+    public RangeCollection<object> PickItems { get; } = new();
     private readonly List<CheckHostPickNode> _pickNodes = new();
 
     [ObservableProperty] private string _pickFilter = "";
@@ -222,8 +224,7 @@ public partial class CheckHostViewModel
             items.Add(new CheckHostPickHeader(g.Key, g.Count()));
             items.AddRange(g);
         }
-        PickItems.Clear();
-        foreach (var item in items) PickItems.Add(item);
+        PickItems.ResetTo(items);
     }
 
     private static bool PickMatches(CheckHostNode n, string f) =>

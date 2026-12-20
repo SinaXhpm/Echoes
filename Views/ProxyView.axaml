@@ -652,7 +652,10 @@
 
                     <!-- read at START like the settings above, so locked while the proxy runs -->
                     <!-- (the settings are fixed while the proxy runs; the upstream's certificate can still be trusted then) -->
-                    <StackPanel x:Name="PxAdvanced" Spacing="12" IsVisible="{Binding ShowAdvanced}">
+                    <!-- Built the first time Advanced is opened (Deferred): the upstream, rules and timeouts are some 50
+                         controls, and most runs never open them. -->
+                    <ctl:Deferred IsVisible="{Binding ShowAdvanced}"><DataTemplate x:DataType="vm:ProxyViewModel">
+                    <StackPanel x:Name="PxAdvanced" Spacing="12">
                         <Border Classes="divider"/>
                         <StackPanel IsEnabled="{Binding !IsRunning}">
                             <TextBlock Classes="fieldLabel" Text="Protocols"/>
@@ -762,11 +765,14 @@
                             </Border>
                         </StackPanel>
                     </StackPanel>
+                    </DataTemplate></ctl:Deferred>
                 </StackPanel>
             </Border>
 
             <!-- ===== LIVE STATS (while running) ===== -->
-            <Grid x:Name="PxStats" Grid.Row="1" helpers:Responsive.BreakWidth="640" IsVisible="{Binding IsRunning}"
+            <!-- built when the proxy is first started (Deferred): the tiles say nothing until then -->
+            <ctl:Deferred Grid.Row="1" IsVisible="{Binding IsRunning}"><DataTemplate x:DataType="vm:ProxyViewModel">
+            <Grid x:Name="PxStats" helpers:Responsive.BreakWidth="640"
                   ColumnDefinitions="*,*,*,*" RowDefinitions="Auto, Auto" ColumnSpacing="12">
                 <Border x:Name="PxStat1" Classes="card tile">
                     <Grid ColumnDefinitions="*, Auto" RowDefinitions="Auto, Auto">
@@ -799,6 +805,7 @@
                     </Grid>
                 </Border>
             </Grid>
+            </DataTemplate></ctl:Deferred>
 
             <!-- ===== PROXY ADDRESS (while running) ===== -->
             <Border Grid.Row="2" Classes="card section" IsVisible="{Binding IsRunning}">

@@ -439,7 +439,7 @@
                     <TextBlock Classes="fieldLabel" Text="Site or server"/>
                     <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
                         <AutoCompleteBox x:Name="TargetBox" Classes="field"
-                                         helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Endpoint"
+ helpers:InputAssist.PasteMode="Endpoint"
                                          helpers:InputAssist.PasteButton="True"
                                          Text="{Binding Target}" ItemsSource="{Binding TargetHistory}"
                                          FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
@@ -489,7 +489,7 @@
                         </ComboBox.SelectionBoxItemTemplate>
                     </ComboBox>
                     <TextBox x:Name="OverrideBox" Classes="field optIp" Text="{Binding OverrideIp}"
-                             helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Ip"
+ helpers:InputAssist.PasteMode="Ip"
                              PlaceholderText="from DNS"
                              ToolTip.Tip="Connect to this IP instead of the DNS answer (like curl --resolve); TLS and HTTP still use the site's name"
                              AutomationProperties.Name="IP to connect to">
@@ -511,7 +511,7 @@
                 <Grid x:Name="ProxyRow" IsVisible="{Binding UseProxy}" ColumnDefinitions="*, *, *, *" RowDefinitions="Auto, Auto"
                       ColumnSpacing="8">
                     <AutoCompleteBox x:Name="ProxyBox" Classes="field proxyAddr"
-                                     helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Endpoint"
+ helpers:InputAssist.PasteMode="Endpoint"
                                      Text="{Binding ProxyAddress}" ItemsSource="{Binding ProxyHistory}"
                                      FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                      PlaceholderText="Proxy, e.g. socks5://127.0.0.1:1080"

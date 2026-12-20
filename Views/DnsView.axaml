@@ -634,7 +634,7 @@
                     </StackPanel>
                     <StackPanel x:Name="DnsDomain">
                         <TextBlock Classes="fieldLabel" Text="Domain"/>
-                        <AutoCompleteBox Classes="field" x:Name="DomainBox" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Domain" helpers:InputAssist.PasteButton="True" Text="{Binding DomainName}" PlaceholderText="example.com"
+                        <AutoCompleteBox Classes="field" x:Name="DomainBox" helpers:InputAssist.PasteMode="Domain" helpers:InputAssist.PasteButton="True" Text="{Binding DomainName}" PlaceholderText="example.com"
                                          ItemsSource="{Binding DomainHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0">
                             <AutoCompleteBox.KeyBindings>
                                 <KeyBinding Command="{Binding RunPrimaryCommand}" Gesture="Enter"/>

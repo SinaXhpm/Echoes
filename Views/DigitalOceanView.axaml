@@ -585,8 +585,10 @@
                     </Grid>
                 </Border>
 
-                <!-- the account form: add an account, or edit the selected one. The token box is never filled in -->
-                <StackPanel IsVisible="{Binding IsAccountFormOpen}" Spacing="12" Margin="4,10,4,4">
+                <!-- the account form: add an account, or edit the selected one. The token box is never filled in.
+                     Built the first time the form opens (Deferred): with an account already saved it never does. -->
+                <ctl:Deferred IsVisible="{Binding IsAccountFormOpen}"><DataTemplate x:DataType="vm:DigitalOceanViewModel">
+                <StackPanel Spacing="12" Margin="4,10,4,4">
                     <Border Classes="divider"/>
                     <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
                         <StackPanel Spacing="3">
@@ -636,11 +638,12 @@
 
                     <CheckBox IsChecked="{Binding FormUseProxy}" Content="Use a proxy"
                               ToolTip.Tip="Send this account's API calls through an HTTP or SOCKS5 proxy"/>
-                    <Grid x:Name="AcctProxy" ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="12" Margin="0,-4,0,0"
-                          IsVisible="{Binding FormUseProxy}">
+                    <!-- the proxy rows follow the checkbox (Deferred) -->
+                    <ctl:Deferred IsVisible="{Binding FormUseProxy}"><DataTemplate x:DataType="vm:DigitalOceanViewModel">
+                    <Grid x:Name="AcctProxy" ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="12" Margin="0,-4,0,0">
                         <StackPanel x:Name="AcctProxyAddrField">
                             <TextBlock Classes="fieldLabel" Text="Proxy"/>
-                            <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding FormProxy}" TextInputOptions.ContentType="Url"
+                            <AutoCompleteBox Classes="field" Text="{Binding FormProxy}" TextInputOptions.ContentType="Url"
                                              ItemsSource="{Binding ProxyHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                              PlaceholderText="host:port" ToolTip.Tip="HTTP or SOCKS5 proxy, e.g. 127.0.0.1:1080"/>
                         </StackPanel>
@@ -653,6 +656,7 @@
                             <TextBox Classes="field" Text="{Binding FormProxyPass}" PasswordChar="*" IsUndoEnabled="False" PlaceholderText="Optional"/>
                         </StackPanel>
                     </Grid>
+                    </DataTemplate></ctl:Deferred>
 
                     <Border Classes="note danger" IsVisible="{Binding FormError, Converter={x:Static StringConverters.IsNotNullOrEmpty}}">
                         <TextBlock Text="{Binding FormError}"/>
@@ -665,6 +669,7 @@
                         <Button Classes="secondary" Command="{Binding CancelAccountCommand}" Content="Cancel" IsVisible="{Binding CanCancelForm}"/>
                     </WrapPanel>
                 </StackPanel>
+                </DataTemplate></ctl:Deferred>
             </StackPanel>
         </Border>
 
@@ -965,7 +970,7 @@
                           helpers:Responsive.BreakWidth="680" IsVisible="{Binding HasDomain}">
                         <Grid x:Name="DnsFind" ColumnDefinitions="*, Auto" ColumnSpacing="8">
                             <TextBox Grid.Column="0" Classes="field" Text="{Binding SearchText}" PlaceholderText="Search"
-                                     helpers:InputAssist.SelectAllOnFocus="True" Padding="8,0,8,0" AutomationProperties.Name="Search records">
+ Padding="8,0,8,0" AutomationProperties.Name="Search records">
                                 <TextBox.InnerLeftContent>
                                     <Path Classes="glyph" Data="{StaticResource DoGlyphSearch}" Stroke="{DynamicResource Text.Muted}" Margin="12,0,0,0"/>
                                 </TextBox.InnerLeftContent>

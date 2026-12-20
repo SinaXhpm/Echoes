@@ -27,7 +27,9 @@ public partial class HetznerViewModel
     public const int MaxZoneFileBytes = 1024 * 1024;
 
     public ObservableCollection<HzZone> Zones { get; } = new();
-    public ObservableCollection<HzRrset> VisibleRrsets { get; } = new();
+    /// <summary>The record sets the list shows: filtering replaces them in one change, not one per set (a zone with
+    /// hundreds of them relaid out the list that many times on every keystroke in the search box).</summary>
+    public RangeCollection<HzRrset> VisibleRrsets { get; } = new();
     public ObservableCollection<string> TypeFilters { get; } = new() { AllTypes };
     public IReadOnlyList<string> RrTypeOptions { get; } = HetznerApi.RrTypes.Where(t => t != "SOA").ToList();
 
@@ -266,8 +268,7 @@ public partial class HetznerViewModel
                                        && (q.Length == 0 || r.FullName.Contains(q, StringComparison.OrdinalIgnoreCase)
                                            || r.Values.Any(v => v.Value.Contains(q, StringComparison.OrdinalIgnoreCase))))
                            .ToList();
-        VisibleRrsets.Clear();
-        foreach (var r in shown) VisibleRrsets.Add(r);
+        VisibleRrsets.ResetTo(shown);
         RrsetCountText = shown.Count == _rrsets.Count ? Count(_rrsets.Count) : $"{shown.Count} of {_rrsets.Count}";
         ShowRrsetsEmpty = shown.Count == 0;
         RrsetsEmptyText = _rrsets.Count == 0 ? "This zone has no record sets yet." : "No record set matches.";

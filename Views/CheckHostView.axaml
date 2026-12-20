@@ -546,7 +546,7 @@
                           ColumnDefinitions="*, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="8">
                         <StackPanel x:Name="ChTarget">
                             <TextBlock Classes="fieldLabel" Text="Target"/>
-                            <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Endpoint"
+                            <AutoCompleteBox Classes="field" helpers:InputAssist.PasteMode="Endpoint"
                                              helpers:InputAssist.PasteButton="True" Text="{Binding Host}"
                                              PlaceholderText="{Binding TargetPlaceholder}"
                                              FontFamily="{StaticResource MonoFont}"
@@ -684,12 +684,13 @@
                         </Panel>
                     </Grid>
 
-                    <!-- proxy credentials -->
-                    <Grid x:Name="ChProxy" helpers:Responsive.BreakWidth="520" IsVisible="{Binding UseProxy}"
+                    <!-- proxy credentials, built when the proxy is first switched on (Deferred) -->
+                    <ctl:Deferred IsVisible="{Binding UseProxy}"><DataTemplate x:DataType="vm:CheckHostViewModel">
+                    <Grid x:Name="ChProxy" helpers:Responsive.BreakWidth="520"
                           ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="8">
                         <StackPanel x:Name="ChProxyAddr" Grid.Column="0">
                             <TextBlock Classes="fieldLabel" Text="Proxy"/>
-                            <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding ProxyAddress}" TextInputOptions.ContentType="Url" PlaceholderText="host:port"
+                            <AutoCompleteBox Classes="field" Text="{Binding ProxyAddress}" TextInputOptions.ContentType="Url" PlaceholderText="host:port"
                                              ToolTip.Tip="The proxy's host:port, e.g. 127.0.0.1:8080" AutomationProperties.Name="Proxy address"
                                              FontFamily="{StaticResource MonoFont}"
                                              ItemsSource="{Binding ProxyHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"/>
@@ -703,6 +704,7 @@
                             <TextBox Classes="field" Text="{Binding ProxyPass}" PlaceholderText="Optional" IsUndoEnabled="False" PasswordChar="*"/>
                         </StackPanel>
                     </Grid>
+                    </DataTemplate></ctl:Deferred>
                 </StackPanel>
             </Border>
 
@@ -772,7 +774,9 @@
             </Border>
 
             <!-- ===================== filter, views, sort, copy ===================== -->
-            <Grid Grid.Row="3" x:Name="ChTools" helpers:Responsive.BreakWidth="560" Margin="0,12,0,0" IsVisible="{Binding HasRun}"
+            <!-- built after the first run (Deferred): there is nothing to filter, sort or copy before that -->
+            <ctl:Deferred Grid.Row="3" IsVisible="{Binding HasRun}"><DataTemplate x:DataType="vm:CheckHostViewModel">
+            <Grid x:Name="ChTools" helpers:Responsive.BreakWidth="560" Margin="0,12,0,0"
                   ColumnDefinitions="*, Auto, Auto, Auto" RowDefinitions="Auto, Auto">
                 <TextBox x:Name="ChFilter" Classes="field" Text="{Binding FilterText}" Padding="6,0,4,0"
                          PlaceholderText="{Binding FilterPlaceholder}">
@@ -870,6 +874,7 @@
                     </Button.Flyout>
                 </Button>
             </Grid>
+            </DataTemplate></ctl:Deferred>
 
             <!-- ===================== the nodes ===================== -->
             <Border Grid.Row="4" x:Name="ChList" Classes="card output" ClipToBounds="True" Margin="0,12,0,0">

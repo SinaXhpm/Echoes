@@ -513,7 +513,7 @@
                         <StackPanel x:Name="SkWsUrl">
                             <TextBlock Classes="fieldLabel" Text="URL"/>
                             <AutoCompleteBox x:Name="WsUrlBox" Classes="field"
-                                             helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Text"
+ helpers:InputAssist.PasteMode="Text"
                                              helpers:InputAssist.PasteButton="True"
                                              Text="{Binding WsUrl}" ItemsSource="{Binding WsUrlHistory}"
                                              FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
@@ -526,7 +526,7 @@
                             </AutoCompleteBox>
                         </StackPanel>
                         <Grid x:Name="SkWsRest" ColumnDefinitions="Auto, Auto, *">
-                            <Button Grid.Column="0" Classes="secondary hideRunning" Content="{Binding WsOptionsLabel}"
+                            <Button x:Name="SkWsOptsBtn" Grid.Column="0" Classes="secondary hideRunning" Content="{Binding WsOptionsLabel}"
                                     Command="{Binding ToggleWsOptionsCommand}"
                                     ToolTip.Tip="Subprotocols, request headers and a proxy"/>
                             <Button Grid.Column="1" Classes="secondary" Content="Ping" IsVisible="{Binding IsActive}"
@@ -538,14 +538,22 @@
                             </Button>
                         </Grid>
                     </Grid>
-                    <Grid x:Name="SkWsOpts" helpers:Responsive.BreakWidth="520" ColumnDefinitions="*, *" RowDefinitions="Auto, Auto, Auto"
-                          IsEnabled="{Binding IsIdle}">
-                        <Grid.IsVisible>
+                    <!-- built the first time the options are opened (Deferred): most sessions never open them.
+                         Both conditions stay together on the wrapper, where the grid used to carry them: the card is a
+                         StackPanel with spacing, which skips a hidden child but still spaces a visible wrapper, so
+                         splitting them would leave a gap after switching away from WebSocket with the options open.
+                         The grid keeps a local IsVisible of its own (always true once the wrapper shows) so the
+                         narrow+running setter below stays overridden, exactly as the MultiBinding left it. -->
+                    <ctl:Deferred>
+                        <ctl:Deferred.IsVisible>
                             <MultiBinding Converter="{x:Static BoolConverters.And}">
                                 <Binding Path="IsWsMode"/>
                                 <Binding Path="IsWsOptionsOpen"/>
                             </MultiBinding>
-                        </Grid.IsVisible>
+                        </ctl:Deferred.IsVisible>
+                        <DataTemplate x:DataType="vm:SocketViewModel">
+                    <Grid x:Name="SkWsOpts" helpers:Responsive.BreakWidth="520" ColumnDefinitions="*, *" RowDefinitions="Auto, Auto, Auto"
+                          IsEnabled="{Binding IsIdle}" IsVisible="{Binding IsWsMode}">
                         <StackPanel x:Name="SkWsProto" Grid.Row="0" Grid.Column="0">
                             <TextBlock Classes="fieldLabel" Text="Subprotocols"/>
                             <TextBox Classes="field mono" Text="{Binding WsSubprotocols}" PlaceholderText="e.g. graphql-ws, chat"
@@ -563,6 +571,8 @@
                                      ToolTip.Tip="Request headers, one per line"/>
                         </StackPanel>
                     </Grid>
+                        </DataTemplate>
+                    </ctl:Deferred>
 
                     <!-- client: host, port, TLS, connect -->
                     <Grid x:Name="SkClient" helpers:Responsive.BreakWidth="560" IsVisible="{Binding IsClientMode}"
@@ -570,7 +580,7 @@
                         <StackPanel x:Name="SkHost">
                             <TextBlock Classes="fieldLabel" Text="Host"/>
                             <AutoCompleteBox x:Name="HostBox" Classes="field"
-                                             helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Host"
+ helpers:InputAssist.PasteMode="Host"
                                              helpers:InputAssist.PasteButton="True" helpers:InputAssist.PortTarget="PortBox"
                                              Text="{Binding Host}" ItemsSource="{Binding TargetHistory}"
                                              FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
@@ -586,7 +596,7 @@
                             <StackPanel Grid.Column="0" Classes="hideRunning" Width="88" Margin="0,0,8,0">
                                 <TextBlock Classes="fieldLabel" Text="Port"/>
                                 <TextBox x:Name="PortBox" Classes="field mono" Text="{Binding Port}" TextInputOptions.ContentType="Digits" PlaceholderText="Port"
-                                         helpers:InputAssist.SelectAllOnFocus="True" IsEnabled="{Binding IsIdle}">
+ IsEnabled="{Binding IsIdle}">
                                     <TextBox.KeyBindings>
                                         <KeyBinding Gesture="Enter" Command="{Binding ToggleSessionCommand}"/>
                                     </TextBox.KeyBindings>
@@ -623,7 +633,7 @@
                             <StackPanel Grid.Column="0" Classes="hideRunning" Width="88" Margin="0,0,8,0">
                                 <TextBlock Classes="fieldLabel" Text="Port"/>
                                 <TextBox Classes="field mono" Text="{Binding ListenPort}" TextInputOptions.ContentType="Digits" PlaceholderText="Port"
-                                         helpers:InputAssist.SelectAllOnFocus="True" IsEnabled="{Binding IsIdle}">
+ IsEnabled="{Binding IsIdle}">
                                     <TextBox.KeyBindings>
                                         <KeyBinding Gesture="Enter" Command="{Binding ToggleSessionCommand}"/>
                                     </TextBox.KeyBindings>
@@ -763,7 +773,9 @@
 
                             <!-- phone, server modes: who the message goes to -->
                             <Panel x:Name="SkTargetWrap" Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="4">
-                                <Grid IsVisible="{Binding IsServerMode}" ColumnDefinitions="Auto, *, Auto" ColumnSpacing="8" Margin="0,0,0,8">
+                                <!-- built when a server mode is first used on a phone (Deferred) -->
+                                <ctl:Deferred IsVisible="{Binding IsServerMode}"><DataTemplate x:DataType="vm:SocketViewModel">
+                                <Grid ColumnDefinitions="Auto, *, Auto" ColumnSpacing="8" Margin="0,0,0,8">
                                     <TextBlock Classes="fieldLabel" Text="To" VerticalAlignment="Center" Margin="2,0,0,0"/>
                                     <ComboBox Grid.Column="1" Classes="field" ItemsSource="{Binding Peers}" SelectedItem="{Binding SelectedPeer}">
                                         <ComboBox.ItemTemplate>
@@ -780,6 +792,7 @@
                                         <Path Classes="glyph" Data="{StaticResource SkIcoClose}"/>
                                     </Button>
                                 </Grid>
+                                </DataTemplate></ctl:Deferred>
                             </Panel>
 
                             <TabControl x:Name="SkInMode" Classes="seg inmode" Classes.json="{Binding IsWsMode}" Padding="0" SelectedIndex="{Binding InputModeIndex}"

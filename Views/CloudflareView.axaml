@@ -1481,7 +1481,7 @@
                           IsVisible="{Binding Draft.UseProxy}">
                         <StackPanel x:Name="CfProxyAddrField">
                             <TextBlock Classes="fieldLabel" Text="Proxy"/>
-                            <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding Draft.ProxyAddress}" TextInputOptions.ContentType="Url"
+                            <AutoCompleteBox Classes="field" Text="{Binding Draft.ProxyAddress}" TextInputOptions.ContentType="Url"
                                      ItemsSource="{Binding ProxyHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                      PlaceholderText="host:port" ToolTip.Tip="HTTP or SOCKS5 proxy, e.g. 127.0.0.1:1080"/>
                         </StackPanel>
@@ -1723,7 +1723,7 @@
                               helpers:Responsive.BreakWidth="700">
                             <Grid x:Name="DnsFind" ColumnDefinitions="*, Auto" ColumnSpacing="8" helpers:Responsive.BreakWidth="440">
                                 <TextBox x:Name="RecordSearch" Grid.Column="0" Classes="field" Text="{Binding SearchText}"
-                                         helpers:InputAssist.SelectAllOnFocus="True" Padding="8,0,8,0">
+ Padding="8,0,8,0">
                                     <TextBox.InnerLeftContent>
                                         <Path Classes="glyph" Data="{StaticResource CfGlyphSearch}" Stroke="{DynamicResource Text.Muted}" Margin="12,0,0,0"/>
                                     </TextBox.InnerLeftContent>
@@ -2078,7 +2078,7 @@
                                         <Grid x:Name="AccessForm" ColumnDefinitions="2*, *, *, Auto" RowDefinitions="Auto, Auto" ColumnSpacing="8"
                                               helpers:Responsive.BreakWidth="560">
                                             <TextBox x:Name="AccessValueBox" Classes="field mono" Text="{Binding AccessInput}"
-                                                     PlaceholderText="IP, range, ASN or country" helpers:InputAssist.SelectAllOnFocus="True"
+                                                     PlaceholderText="IP, range, ASN or country"
                                                      ToolTip.Tip="An IP (192.0.2.7), a range (198.51.100.0/24), an AS number (AS13335) or a country (US)"
                                                      AutomationProperties.Name="IP, range, AS number or country">
                                                 <TextBox.KeyBindings>
@@ -2424,7 +2424,7 @@
                           </StackPanel>
                           <StackPanel x:Name="EdNameField">
                               <TextBlock Classes="fieldLabel" Text="Name"/>
-                              <TextBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding EditName}"
+                              <TextBox Classes="field" Text="{Binding EditName}"
                                        PlaceholderText="{Binding NamePlaceholder}"/>
                           </StackPanel>
                       </Grid>
@@ -2432,7 +2432,7 @@
                       <!-- content: one line (A, AAAA, CNAME, MX, NS, PTR) or text (TXT) -->
                       <StackPanel x:Name="EdContentField" IsVisible="{Binding ShowContentField}">
                           <TextBlock Classes="fieldLabel" Text="{Binding ContentLabel}"/>
-                          <TextBox Classes="field mono" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding EditContent}"
+                          <TextBox Classes="field mono" Text="{Binding EditContent}"
                                    PlaceholderText="{Binding ContentPlaceholder}"/>
                       </StackPanel>
                       <StackPanel IsVisible="{Binding ShowTxtField}">
@@ -3038,7 +3038,7 @@
                       <StackPanel Spacing="12" IsVisible="{Binding IsAddZoneForm}">
                           <StackPanel>
                               <TextBlock Classes="fieldLabel" Text="Domain"/>
-                              <TextBox Classes="field" Text="{Binding NewZoneName}" PlaceholderText="example.com" helpers:InputAssist.SelectAllOnFocus="True">
+                              <TextBox Classes="field" Text="{Binding NewZoneName}" PlaceholderText="example.com">
                                   <TextBox.KeyBindings>
                                       <KeyBinding Gesture="Enter" Command="{Binding AddZoneCommand}"/>
                                   </TextBox.KeyBindings>

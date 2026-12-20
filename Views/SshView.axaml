@@ -595,7 +595,7 @@
                         <Grid x:Name="SshFHost" ColumnDefinitions="*, 72" ColumnSpacing="10">
                             <StackPanel>
                                 <TextBlock Classes="fieldLabel" Text="Host"/>
-                                <AutoCompleteBox x:Name="SshHostBox" Classes="field" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Host"
+                                <AutoCompleteBox x:Name="SshHostBox" Classes="field" helpers:InputAssist.PasteMode="Host"
                                                  helpers:InputAssist.PasteButton="True" helpers:InputAssist.UserTarget="SshUserBox" helpers:InputAssist.PortTarget="SshPortBox"
                                                  Text="{Binding Host}" ItemsSource="{Binding HostHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                                  PlaceholderText="Host or IP">
@@ -669,7 +669,7 @@
                             <CheckBox VerticalAlignment="Center" IsChecked="{Binding ConnectViaProxy}" Content="Via SOCKS5 proxy"
                                       ToolTip.Tip="Reach the server through a SOCKS5 proxy"/>
                             <Grid x:Name="SshFProxyFields" ColumnDefinitions="*, 72" ColumnSpacing="10" IsVisible="{Binding ConnectViaProxy}">
-                                <TextBox Classes="field mono" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding ProxyInHost}" TextInputOptions.ContentType="Url" PlaceholderText="Proxy host"/>
+                                <TextBox Classes="field mono" Text="{Binding ProxyInHost}" TextInputOptions.ContentType="Url" PlaceholderText="Proxy host"/>
                                 <TextBox Grid.Column="1" Classes="field mono" Text="{Binding ProxyInPort}" TextInputOptions.ContentType="Digits" PlaceholderText="Port"/>
                             </Grid>
                         </Grid>
@@ -904,7 +904,7 @@
                                     <Grid x:Name="SshDynFields" ColumnDefinitions="*, 72" ColumnSpacing="10" IsEnabled="{Binding CanEditTunnel}">
                                         <StackPanel>
                                             <TextBlock Classes="fieldLabel" Text="Listen on"/>
-                                            <TextBox Classes="field mono" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding TunnelHost}" TextInputOptions.ContentType="Url" PlaceholderText="127.0.0.1"/>
+                                            <TextBox Classes="field mono" Text="{Binding TunnelHost}" TextInputOptions.ContentType="Url" PlaceholderText="127.0.0.1"/>
                                         </StackPanel>
                                         <StackPanel Grid.Column="1">
                                             <TextBlock Classes="fieldLabel" Text="Port"/>

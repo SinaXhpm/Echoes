@@ -10,7 +10,7 @@ namespace Echoes.Views;
 public partial class DnsView : UserControl
 {
     // Paste-to-host and select-all-on-focus for the domain box are declared in XAML via
-    // helpers:InputAssist (HostPaste / SelectAllOnFocus).
+    // helpers:InputAssist (HostPaste).
     // interfaces come and go (Wi-Fi, a VPN): the picker lists the current ones whenever it opens
     private void IfaceBox_DropDownOpened(object? sender, EventArgs e)
     {

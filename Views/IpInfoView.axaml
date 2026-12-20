@@ -128,7 +128,7 @@
                               ColumnDefinitions="*, 220" RowDefinitions="Auto, Auto" ColumnSpacing="12">
                             <StackPanel x:Name="IpTarget">
                                 <TextBlock Classes="fieldLabel" Text="IP or host"/>
-                                <AutoCompleteBox x:Name="IpBox" Classes="field" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Ip" helpers:InputAssist.PasteButton="True" Text="{Binding TargetIp}" PlaceholderText="Empty for your own public IP"
+                                <AutoCompleteBox x:Name="IpBox" Classes="field" helpers:InputAssist.PasteMode="Ip" helpers:InputAssist.PasteButton="True" Text="{Binding TargetIp}" PlaceholderText="Empty for your own public IP"
                                                  ToolTip.Tip="An IP address or host name. Leave it empty to look up your own public IP."
                                                  AutomationProperties.Name="IP address or host"
                                                  FontFamily="{StaticResource MonoFont}"
@@ -165,7 +165,7 @@
                               ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="8">
                             <StackPanel x:Name="IpProxyAddr" Grid.Column="0">
                                 <TextBlock Classes="fieldLabel" Text="Address"/>
-                                <AutoCompleteBox Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding ProxyAddress}" TextInputOptions.ContentType="Url" PlaceholderText="host:port"
+                                <AutoCompleteBox Classes="field" Text="{Binding ProxyAddress}" TextInputOptions.ContentType="Url" PlaceholderText="host:port"
                                                  ToolTip.Tip="The proxy as host:port, e.g. 127.0.0.1:8080" AutomationProperties.Name="Proxy address"
                                                  FontFamily="{StaticResource MonoFont}"
                                                  ItemsSource="{Binding ProxyHistory}" FilterMode="ContainsOrdinal" MinimumPrefixLength="0"/>
@@ -314,7 +314,7 @@
                     <StackPanel>
                         <TextBlock Classes="fieldLabel" Text="CIDR or IP"/>
                         <Grid ColumnDefinitions="*, Auto" ColumnSpacing="8">
-                            <TextBox Grid.Column="0" Classes="field" helpers:InputAssist.SelectAllOnFocus="True" Text="{Binding SubnetInput}" AcceptsReturn="False"
+                            <TextBox Grid.Column="0" Classes="field" Text="{Binding SubnetInput}" AcceptsReturn="False"
                                      ToolTip.Tip="A network in CIDR form (10.0.0.0/8) or a single IP address" AutomationProperties.Name="Network (CIDR) or IP address"
                                      PlaceholderText="192.168.1.0/24"
                                      FontFamily="{StaticResource MonoFont}">

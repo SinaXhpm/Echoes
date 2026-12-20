@@ -870,7 +870,7 @@
 
                 <!-- proxy: address | user | password (password kept in memory only) -->
                 <Grid IsVisible="{Binding UseProxy}" ColumnDefinitions="2*, *, *" RowDefinitions="Auto, Auto" ColumnSpacing="8">
-                    <AutoCompleteBox x:Name="ProxyAddrBox" Classes="field" helpers:InputAssist.SelectAllOnFocus="True"
+                    <AutoCompleteBox x:Name="ProxyAddrBox" Classes="field"
                                      Text="{Binding ProxyAddress}" TextInputOptions.ContentType="Url" ItemsSource="{Binding ProxyHistory}"
                                      FilterMode="ContainsOrdinal" MinimumPrefixLength="0"
                                      PlaceholderText="Proxy, e.g. 127.0.0.1:1080"

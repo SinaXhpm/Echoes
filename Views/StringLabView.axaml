@@ -869,7 +869,7 @@
 						<Grid RowDefinitions="Auto, Auto, *" RowSpacing="12">
 							<StackPanel Grid.Row="0">
 								<TextBlock Classes="fieldLabel" Text="Network (CIDR)"/>
-								<TextBox Classes="field mono" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteButton="True"
+								<TextBox Classes="field mono" helpers:InputAssist.PasteButton="True"
 										 Text="{Binding SubnetInput, Mode=TwoWay}" PlaceholderText="192.168.1.0/24">
 									<TextBox.KeyBindings>
 										<KeyBinding Gesture="Enter" Command="{Binding RunSubnetCommand}"/>
@@ -897,7 +897,7 @@
 						<Grid RowDefinitions="Auto, Auto, *" RowSpacing="12">
 							<StackPanel Grid.Row="0">
 								<TextBlock Classes="fieldLabel" Text="IP address"/>
-								<TextBox Classes="field mono" helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteButton="True"
+								<TextBox Classes="field mono" helpers:InputAssist.PasteButton="True"
 										 Text="{Binding IpConvInput, Mode=TwoWay}"
 										 PlaceholderText="e.g. 192.168.1.10 or 2001:db8::1"
 										 ToolTip.Tip="Any form: 192.168.1.10 · 3232235786 · 0xC0A8010A · 11000000.10101000.… · 2001:db8::1">

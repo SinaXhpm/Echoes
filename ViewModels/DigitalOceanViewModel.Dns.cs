@@ -31,7 +31,9 @@ public partial class DigitalOceanViewModel
     private static readonly string[] CaaTags = { "issue", "issuewild", "iodef" };
 
     public ObservableCollection<DoDomain> Domains { get; } = new();
-    public ObservableCollection<DoRecord> VisibleRecords { get; } = new();
+    /// <summary>The records the list shows: filtering replaces them in one change, not one per record (a zone with
+    /// hundreds of records relaid out the list that many times on every keystroke in the search box).</summary>
+    public RangeCollection<DoRecord> VisibleRecords { get; } = new();
     public ObservableCollection<string> TypeFilters { get; } = new() { AllTypes };
     public IReadOnlyList<string> RecordTypeOptions { get; } = DigitalOceanApi.RecordTypes.Where(t => t != "SOA").ToList();
     public IReadOnlyList<string> CaaTagOptions { get; } = CaaTags;
@@ -324,8 +326,7 @@ public partial class DigitalOceanViewModel
                                         && (q.Length == 0 || r.FullName.Contains(q, StringComparison.OrdinalIgnoreCase)
                                             || r.Data.Contains(q, StringComparison.OrdinalIgnoreCase)))
                             .ToList();
-        VisibleRecords.Clear();
-        foreach (var r in shown) VisibleRecords.Add(r);
+        VisibleRecords.ResetTo(shown);
         RecordCountText = shown.Count == _records.Count ? Records(_records.Count) : $"{shown.Count} of {_records.Count}";
         ShowRecordsEmpty = shown.Count == 0;
         RecordsEmptyText = _records.Count == 0 ? "This domain has no records yet." : "No record matches.";

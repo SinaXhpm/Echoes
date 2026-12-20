@@ -45,9 +45,10 @@ public enum PasteMode
 /// Attached input behaviours for the app's entry fields. Works on a plain <see cref="TextBox"/> or an
 /// <see cref="AutoCompleteBox"/> (it drives the inner TextBox).
 ///
-/// <c>SelectAllOnFocus</c> — the click/tap that brings focus INTO the field selects the whole value, so a
-/// paste or typing replaces it in one go. Only that first click; later clicks place the caret normally,
-/// and a drag-select on the first click is respected. (Tab-focus already selects all in TextBox.)
+/// Every field (app-wide, <see cref="Install"/>): a click puts the caret where it lands and only Tab selects the whole
+/// value; a history box (<see cref="AutoCompleteBox"/>) that gets the focus back — after another app or tab — keeps the
+/// caret where it was instead of selecting its whole value (the next key replaced it); Home / End move from the caret
+/// even with text selected; Enter closes an open history list.
 ///
 /// <c>PasteMode</c> — a paste (Ctrl+V, context menu, Android paste, the paste button) is cleaned for the
 /// field: the host out of a URL / log line / e-mail / defanged IOC, a URL out of a curl command, targets
@@ -66,9 +67,6 @@ public enum PasteMode
 /// </summary>
 public static class InputAssist
 {
-    public static readonly AttachedProperty<bool> SelectAllOnFocusProperty =
-        AvaloniaProperty.RegisterAttached<Control, bool>("SelectAllOnFocus", typeof(InputAssist));
-
     public static readonly AttachedProperty<PasteMode> PasteModeProperty =
         AvaloniaProperty.RegisterAttached<Control, PasteMode>("PasteMode", typeof(InputAssist));
 
@@ -87,9 +85,9 @@ public static class InputAssist
     public static readonly AttachedProperty<string?> PhonePlaceholderProperty =
         AvaloniaProperty.RegisterAttached<Control, string?>("PhonePlaceholder", typeof(InputAssist));
 
-    // Set by the pointer press that moves focus into the field; consumed by the matching release.
-    private static readonly AttachedProperty<bool> PendingSelectAllProperty =
-        AvaloniaProperty.RegisterAttached<Control, bool>("PendingSelectAll", typeof(InputAssist));
+    // Where a history box's caret was when it lost the focus, with the text it had then (see KeepCaret).
+    private static readonly AttachedProperty<KeptCaret?> KeptCaretProperty =
+        AvaloniaProperty.RegisterAttached<TextBox, KeptCaret?>("KeptCaret", typeof(InputAssist));
 
     // Paste-hint bookkeeping (the field's own tooltip is restored afterwards).
     private static readonly AttachedProperty<DispatcherTimer?> HintTimerProperty =
@@ -101,8 +99,6 @@ public static class InputAssist
     private static readonly AttachedProperty<PlacementMode> SavedPlacementProperty =
         AvaloniaProperty.RegisterAttached<Control, PlacementMode>("SavedPlacement", typeof(InputAssist));
 
-    public static void SetSelectAllOnFocus(Control c, bool v) => c.SetValue(SelectAllOnFocusProperty, v);
-    public static bool GetSelectAllOnFocus(Control c) => c.GetValue(SelectAllOnFocusProperty);
     public static void SetPasteMode(Control c, PasteMode v) => c.SetValue(PasteModeProperty, v);
     public static PasteMode GetPasteMode(Control c) => c.GetValue(PasteModeProperty);
     public static void SetPasteButton(Control c, bool v) => c.SetValue(PasteButtonProperty, v);
@@ -134,19 +130,12 @@ public static class InputAssist
             Dispatcher.UIThread.Post(Apply);   // again once the XAML has set the box's own placeholder, if that came later
         });
 
-        SelectAllOnFocusProperty.Changed.AddClassHandler<Control>((c, e) =>
-        {
-            // handledEventsToo: TextBox marks its pointer events handled (caret placement / capture).
-            c.RemoveHandler(InputElement.PointerPressedEvent, OnPointerPressed);
-            c.RemoveHandler(InputElement.PointerReleasedEvent, OnPointerReleased);
-            c.RemoveHandler(InputElement.LostFocusEvent, OnLostFocus);
-            if (e.NewValue is true)
-            {
-                c.AddHandler(InputElement.PointerPressedEvent, OnPointerPressed, RoutingStrategies.Tunnel, handledEventsToo: true);
-                c.AddHandler(InputElement.PointerReleasedEvent, OnPointerReleased, RoutingStrategies.Bubble, handledEventsToo: true);
-                c.AddHandler(InputElement.LostFocusEvent, OnLostFocus, RoutingStrategies.Bubble, handledEventsToo: true);
-            }
-        });
+        // The caret across focus changes, Home / End with a selection, Enter on an open history list (see the class
+        // summary). Class handlers run after the controls' own, so they see (and correct) what those did.
+        InputElement.LostFocusEvent.AddClassHandler<TextBox>(RememberCaret);
+        InputElement.GotFocusEvent.AddClassHandler<AutoCompleteBox>(KeepCaret);
+        InputElement.KeyDownEvent.AddClassHandler<TextBox>(DropSelectionBeforeHomeEnd, RoutingStrategies.Tunnel);
+        InputElement.KeyDownEvent.AddClassHandler<AutoCompleteBox>(CloseListOnEnter, RoutingStrategies.Bubble, handledEventsToo: true);
 
         PasteModeProperty.Changed.AddClassHandler<Control>((c, e) =>
         {
@@ -263,39 +252,51 @@ public static class InputAssist
         if (folded != text) e.Text = folded;
     }
 
-    // ---------------------------------------------------------------- select-all on the first focusing click
+    // ---------------------------------------------------------------- the caret across focus changes
 
-    private static void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    private sealed record KeptCaret(int Start, int End, string Text);
+
+    // A history box's inner TextBox lost the focus (to another field, app or tab): where its caret was. This runs after
+    // the TextBox's own handler (a selection collapses to its start) and before the AutoCompleteBox's (which moves the
+    // caret to the end).
+    private static void RememberCaret(TextBox tb, RoutedEventArgs e)
     {
-        // Tunnel phase runs before the TextBox takes focus, so "not focused yet" == this click is the
-        // one entering the field. A click inside an already-focused field — or on the paste button,
-        // which manages focus itself — is left alone.
-        if (sender is Control host && !host.IsKeyboardFocusWithin && !IsInPasteButton(e.Source as Visual, host))
-            host.SetValue(PendingSelectAllProperty, true);
+        if (tb.TemplatedParent is AutoCompleteBox)
+            tb.SetValue(KeptCaretProperty, new KeptCaret(tb.SelectionStart, tb.SelectionEnd, tb.Text ?? string.Empty));
     }
 
-    private static void OnPointerReleased(object? sender, PointerReleasedEventArgs e)
+    // Avalonia's AutoCompleteBox selects its whole value every time it gets the focus without a selection: coming back
+    // from another app or tab then left the value selected, and the next key replaced it. After it did, the caret goes
+    // back where it was when the box lost the focus. Tab keeps the whole value selected (as any field does); a click
+    // places the caret itself right after this; a box focused for the first time, or whose value changed meanwhile (a
+    // hand-off, a pick from history), keeps it selected, to type over.
+    private static void KeepCaret(AutoCompleteBox box, FocusChangedEventArgs e)
     {
-        if (sender is not Control host || !host.GetValue(PendingSelectAllProperty)) return;
-        host.SetValue(PendingSelectAllProperty, false);
-
-        var tb = InnerTextBox(host);
-        if (tb is null) return;
-        // Post so it runs after the TextBox finishes its own press/release caret handling.
-        Dispatcher.UIThread.Post(() =>
-        {
-            // Respect a drag-selection made with this same click; only select when it's a plain click.
-            if (tb.IsKeyboardFocusWithin && tb.SelectionStart == tb.SelectionEnd && !string.IsNullOrEmpty(tb.Text))
-                tb.SelectAll();
-        }, DispatcherPriority.Input);
+        if (e.NavigationMethod is NavigationMethod.Tab or NavigationMethod.Pointer) return;
+        if (InnerTextBox(box) is not { } tb || tb.GetValue(KeptCaretProperty) is not { } kept) return;
+        string text = tb.Text ?? string.Empty;
+        if (!string.Equals(kept.Text, text, StringComparison.Ordinal)) return;
+        tb.SetCurrentValue(TextBox.SelectionStartProperty, Math.Clamp(kept.Start, 0, text.Length));
+        tb.SetCurrentValue(TextBox.SelectionEndProperty, Math.Clamp(kept.End, 0, text.Length));
     }
 
-    private static void OnLostFocus(object? sender, FocusChangedEventArgs e)
+    // Avalonia 12.1: Home / End with text selected and the caret already where the key goes (End after the whole value
+    // was selected) "cleared the selection" to its other end, so End put the caret at the start and what was typed next
+    // went there. The selection is dropped at the caret first; the key then moves from there.
+    private static void DropSelectionBeforeHomeEnd(TextBox tb, KeyEventArgs e)
     {
-        // A press whose release never reached the field (e.g. captured elsewhere) must not leave a
-        // stale flag that would select-all on some later, unrelated click.
-        if (sender is Control host && !host.IsKeyboardFocusWithin)
-            host.SetValue(PendingSelectAllProperty, false);
+        if (e.Key is not (Key.Home or Key.End) || e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
+        if (tb.SelectionStart == tb.SelectionEnd) return;
+        int caret = tb.CaretIndex;
+        tb.SetCurrentValue(TextBox.SelectionStartProperty, caret);
+        tb.SetCurrentValue(TextBox.SelectionEndProperty, caret);
+    }
+
+    // Enter runs the tool (a KeyBinding on the box) and the open history list stayed over the results: it closes.
+    private static void CloseListOnEnter(AutoCompleteBox box, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && box.IsDropDownOpen)
+            Dispatcher.UIThread.Post(() => box.IsDropDownOpen = false, DispatcherPriority.Input);
     }
 
     // ---------------------------------------------------------------- paste interception
@@ -382,13 +383,6 @@ public static class InputAssist
             tb.InnerRightContent = null;
         else if (host is AutoCompleteBox acb && acb.InnerRightContent is Button { Classes: var c2 } && c2.Contains("pasteBtn"))
             acb.InnerRightContent = null;
-    }
-
-    private static bool IsInPasteButton(Visual? v, Control host)
-    {
-        for (; v is not null && !ReferenceEquals(v, host); v = v.GetVisualParent())
-            if (v is Button b && b.Classes.Contains("pasteBtn")) return true;
-        return false;
     }
 
     private static async Task PasteFromButtonAsync(Control host, bool focusedBefore)

@@ -436,7 +436,7 @@
                                 <TextBox Grid.Row="1" x:Name="ScanTargets" Classes="field multiline" Text="{Binding TargetInput}" AcceptsReturn="True"
                                          VerticalContentAlignment="Top"
                                          FontFamily="{StaticResource MonoFont}" FontSize="12" TextWrapping="Wrap"
-                                         helpers:InputAssist.SelectAllOnFocus="True" helpers:InputAssist.PasteMode="Targets" helpers:InputAssist.PasteButton="True"
+ helpers:InputAssist.PasteMode="Targets" helpers:InputAssist.PasteButton="True"
                                          PlaceholderText="IP, host, range or CIDR — one per line"
                                          ToolTip.Tip="One target per line: an IP, a host name, a range (10.0.0.1-50) or a CIDR block (10.0.0.0/24). Enter starts the scan; Shift+Enter adds a line."/>
                                 <TextBlock Grid.Row="2" Classes="hint" Margin="2,8,0,0"

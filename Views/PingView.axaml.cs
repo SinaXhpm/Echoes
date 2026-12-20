@@ -51,7 +51,7 @@ public partial class PingView : UserControl
         }
 
         // Paste-to-host and select-all-on-focus for the host box are declared in XAML via
-        // helpers:InputAssist (HostPaste / SelectAllOnFocus; in TCP mode PortTarget sends a pasted port to the Port box).
+        // helpers:InputAssist (HostPaste; in TCP mode PortTarget sends a pasted port to the Port box).
         // The placeholder comes from the view-model (PingViewModel.HostPlaceholder): shorter on a phone, where the
         // narrower box (Start beside it) cut the example off mid-address ("e.g. 8").
     }

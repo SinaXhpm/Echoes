@@ -780,7 +780,9 @@
                     </Grid>
 
                     <!-- while sharing: the link (with the PIN in it), the PIN, the certificate — and the QR -->
-                    <Grid x:Name="ShLive" helpers:Responsive.BreakWidth="500" ColumnDefinitions="*, Auto" ColumnSpacing="12" IsVisible="{Binding IsRunning}">
+                    <!-- built when sharing first starts (Deferred): there is no link, PIN or QR to show before that -->
+                    <ctl:Deferred IsVisible="{Binding IsRunning}"><DataTemplate x:DataType="vm:WebServerViewModel">
+                    <Grid x:Name="ShLive" helpers:Responsive.BreakWidth="500" ColumnDefinitions="*, Auto" ColumnSpacing="12">
                         <StackPanel Spacing="6" VerticalAlignment="Center">
                             <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto" ColumnSpacing="6">
                                 <TextBlock Classes="liveLabel" Text="Link"/>
@@ -845,6 +847,7 @@
                                    IsVisible="{Binding QrImage, Converter={x:Static ObjectConverters.IsNotNull}}"/>
                         </Border>
                     </Grid>
+                    </DataTemplate></ctl:Deferred>
 
                     <TextBlock x:Name="ShStatus" Classes="hint" Text="{Binding StatusMessage}" Classes.error="{Binding StatusIsError}"/>
                     <TextBlock Classes="hint warn" Text="{Binding TlsNote}"
