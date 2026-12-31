@@ -17,10 +17,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { id: 1-net8-today,        tfm: net8.0,  trim: copyused, extra: '' }
-          - { id: 2-net10,             tfm: net10.0, trim: copyused, extra: '' }
-          - { id: 3-net10-full,        tfm: net10.0, trim: full,     extra: '' }
-          - { id: 4-net10-full-folded, tfm: net10.0, trim: full,     extra: '-p:IlcFoldIdenticalMethodBodies=true' }
+          - { id: 1-net8-today,     tfm: net8.0,  trim: copyused, unroot: 'no',  extra: '' }
+          - { id: 2-net10,          tfm: net10.0, trim: copyused, unroot: 'no',  extra: '' }
+          - { id: 3-net10-full,     tfm: net10.0, trim: full,     unroot: 'no',  extra: '-p:IlcGenerateMapFile=true' }
+          - { id: 4-net10-folded,   tfm: net10.0, trim: full,     unroot: 'no',  extra: '-p:IlcFoldIdenticalMethodBodies=true' }
+          - { id: 5-net10-bestcase, tfm: net10.0, trim: full,     unroot: 'yes', extra: '-p:IlcFoldIdenticalMethodBodies=true' }
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
@@ -29,8 +30,13 @@ jobs:
     - name: Publish
       shell: pwsh
       run: |
+        # On this runner's checkout only: the framework must be in the project file for the restore to see it.
+        $proj = Get-Content Echoes.csproj -Raw
+        $proj = $proj.Replace('<TargetFramework>net8.0</TargetFramework>', '<TargetFramework>${{ matrix.tfm }}</TargetFramework>')
+        if ('${{ matrix.unroot }}' -eq 'yes') { $proj = $proj -replace '<TrimmerRootAssembly [^>]*/>', '' }
+        Set-Content Echoes.csproj $proj -Encoding utf8
         $extra = @('${{ matrix.extra }}' -split ' ' | Where-Object { $_ })
-        dotnet publish Echoes.csproj -c Release -r win-x64 -p:TargetFramework=${{ matrix.tfm }} -p:Version=1.2.0 -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=${{ matrix.trim }} -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false -p:SuppressTrimAnalysisWarnings=false -p:TrimmerSingleWarn=false --self-contained true -o ./publish @extra 2>&1 | Tee-Object build.log
+        dotnet publish Echoes.csproj -c Release -r win-x64 -p:Version=1.2.0 -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=${{ matrix.trim }} -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false -p:SuppressTrimAnalysisWarnings=false -p:TrimmerSingleWarn=false --self-contained true -o ./publish @extra 2>&1 | Tee-Object build.log
         if ($LASTEXITCODE -ne 0) {
           $err = (Select-String -Path build.log -Pattern 'error' | Select-Object -First 3 | ForEach-Object { $_.Line.Trim() }) -join ' | '
           Write-Output "::error title=${{ matrix.id }}::Build failed: $err"; exit 1
@@ -44,6 +50,24 @@ jobs:
         $warn = @(Select-String -Path build.log -Pattern 'warning (IL[23]\d{3})' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique).Count
         $mb = { param($f) '{0:n1}' -f ((Get-Item $f).Length / 1MB) }
         Write-Output "::notice title=SIZE ${{ matrix.id }}::exe $(& $mb ./publish/Echoes.exe) MB; zip $(& $mb app.zip) MB; 7z (like the installer) $(& $mb app.7z) MB; whole libraries kept $roots; trim warnings $warn"
+    - name: What fills the exe
+      if: matrix.id == '3-net10-full'
+      shell: pwsh
+      run: |
+        $map = Get-ChildItem obj -Recurse -Filter *.map.xml | Select-Object -First 1
+        if (-not $map) { Write-Output "::notice title=MAP::no map file"; exit 0 }
+        $rules = [ordered]@{ 'BouncyCastle' = 'BouncyCastle|Org_Bouncy'; 'SSH.NET' = 'Renci'; 'DnsClient' = 'DnsClient'; 'Avalonia' = 'Avalonia|MicroCom|Tmds|SkiaSharp|HarfBuzz'; 'Echoes' = 'Echoes'; '.NET' = 'System_|S_P_|Microsoft_|Internal_' }
+        $lib = @{}; $kind = @{}
+        $rx = [regex]'^\s*<(\w+) Name="([^"]*)" Length="(\d+)"'
+        foreach ($line in [IO.File]::ReadLines($map.FullName)) {
+          $m = $rx.Match($line); if (-not $m.Success) { continue }
+          $len = [long]$m.Groups[3].Value; $kind[$m.Groups[1].Value] += $len; $n = $m.Groups[2].Value; $hit = 'unnamed data'
+          foreach ($r in $rules.Keys) { if ($n -match $rules[$r]) { $hit = $r; break } }
+          $lib[$hit] += $len
+        }
+        $fmt = { param($h) ($h.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { '{0} {1:n1} MB' -f $_.Key, ($_.Value / 1MB) }) -join '; ' }
+        Write-Output "::notice title=MAP by library::$(& $fmt $lib)"
+        Write-Output "::notice title=MAP by kind::$(& $fmt $kind)"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: ${{ matrix.id }}
