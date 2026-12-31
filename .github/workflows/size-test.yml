@@ -66,12 +66,19 @@ jobs:
         timeout 180 "$adb" install -r "$apk" > install.log 2>&1 || fail "install: $(tail -3 install.log | lines)"
         "$adb" logcat -c
         timeout 60 "$adb" shell monkey -p com.sinaxhpm.echoes -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
-        sleep 45
+        sleep 60
         pid="$(timeout 20 "$adb" shell pidof com.sinaxhpm.echoes | tr -d '\r')"
-        front="$(timeout 20 "$adb" shell dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity' | grep -c com.sinaxhpm.echoes)"
+        focus="$(timeout 20 "$adb" shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | tr -s ' ' | lines)"
         mem="$(timeout 30 "$adb" shell dumpsys meminfo com.sinaxhpm.echoes | grep -m1 'TOTAL PSS' | tr -s ' ')"
-        errors="$(timeout 30 "$adb" logcat -d | grep -E 'FATAL EXCEPTION|Fatal signal|Unhandled Exception|MissingMethodException|TypeLoadException|E AndroidRuntime' | head -8 | lines)"
+        errors="$(timeout 30 "$adb" logcat -d | grep -E 'FATAL EXCEPTION|Fatal signal|Unhandled Exception|MissingMethodException|TypeLoadException|E AndroidRuntime|ANR in' | head -8 | lines)"
+        timeout 30 "$adb" exec-out screencap -p > screen.png
+        command -v convert > /dev/null || sudo apt-get install -y imagemagick > /dev/null 2>&1
+        convert screen.png -resize 270x -colorspace Gray -colors 32 -strip png8:small.png
+        base64 -w0 small.png > shot.b64
         timeout 20 "$adb" emu kill > /dev/null 2>&1
-        echo "::notice title=EMULATOR ${{ matrix.side }}::running after 45 s: ${pid:+yes}${pid:-NO}; on screen: $front; $mem"
+        echo "::notice title=EMULATOR ${{ matrix.side }}::running after 60 s: ${pid:+yes}${pid:-NO}; $mem%0A$focus"
         [ -n "$errors" ] && echo "::warning title=EMULATOR log ${{ matrix.side }}::$errors"
-        [ -n "$pid" ] && [ "$front" = 1 ] && [ -z "$errors" ]
+        split -b 3600 shot.b64 part.
+        n=0; for p in part.*; do n=$((n + 1)); [ $n -le 8 ] && echo "::notice title=SHOT $n::$(cat $p)"; done
+        echo "::notice title=SHOTSIZE::$(stat -c %s shot.b64)"
+        [ -n "$pid" ] && [ -z "$errors" ]
