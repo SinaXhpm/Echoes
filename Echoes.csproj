@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -27,7 +27,7 @@
     <SelfContained>true</SelfContained>
     <PublishTrimmed>true</PublishTrimmed>
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
-    <TrimMode>copyused</TrimMode>
+    <TrimMode>full</TrimMode>
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -46,27 +46,23 @@
     <EventSourceSupport>false</EventSourceSupport>
     <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
     <DebuggerSupport>false</DebuggerSupport>
+    <IlcFoldIdenticalMethodBodies>true</IlcFoldIdenticalMethodBodies>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.1" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="DnsClient" Version="1.8.0" />
-    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
-  <!-- SSH.NET and DnsClient use reflection to register cipher/kex/HMAC and DNS record types.
-       Root the whole assemblies so trimming / Native-AOT never drops a member reached only via
-       reflection (which would surface as a MissingMethod/TypeLoad crash ONLY in the shipped
-       Release/AOT build, not in Debug). Guards against the SuppressTrimAnalysisWarnings blind spot. -->
-  <ItemGroup>
-    <TrimmerRootAssembly Include="Renci.SshNet" />
-    <TrimmerRootAssembly Include="DnsClient" />
-  </ItemGroup>
+  <!-- SSH.NET and DnsClient are trimmed like everything else (they were kept whole on .NET 8). SSH.NET declares itself
+       trimming- and AOT-safe from its net10.0 build on. DnsClient does not declare it: after updating either one, try SSH, SFTP
+       and the DNS record types in a published build, because a member lost to trimming fails only there, not in Debug. -->
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

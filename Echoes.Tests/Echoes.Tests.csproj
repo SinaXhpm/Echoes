@@ -16,8 +16,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <!-- the desktop head's framework, so the tests compile against the API it ships with -->
-    <TargetFramework>net8.0</TargetFramework>
-    <!-- ...and run on a newer .NET where 8 isn't installed (a computer with only the current SDK) -->
+    <TargetFramework>net10.0</TargetFramework>
+    <!-- ...and run on a newer .NET where 10 isn't installed (a computer with only the current SDK) -->
     <RollForward>Major</RollForward>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -29,9 +29,9 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.0.1" />
-    <PackageReference Include="xunit.v3" Version="3.2.2" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
+    <PackageReference Include="xunit.v3" Version="4.0.4" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 
   <ItemGroup>

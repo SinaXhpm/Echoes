@@ -4,7 +4,7 @@
        built on Windows, and it is not in Echoes.sln. See docs/apple/README.md for what a working iOS app still needs. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <!-- Avalonia.iOS 12.x ships only for net10.0-ios (like Android); the desktop head stays net8.0. -->
+    <!-- Avalonia.iOS 12.x ships only for net10.0-ios (like Android); the desktop head is net10.0 too. -->
     <TargetFramework>net10.0-ios</TargetFramework>
     <SupportedOSPlatformVersion>15.0</SupportedOSPlatformVersion>
     <Nullable>enable</Nullable>
@@ -38,14 +38,14 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.4" />
-    <PackageReference Include="Avalonia.iOS" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.4" />
-    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.1" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.iOS" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="DnsClient" Version="1.8.0" />
-    <PackageReference Include="SSH.NET" Version="2026.0.0" />
+    <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 
   <!-- SSH.NET and DnsClient register ciphers / record types by reflection: keep them whole when the linker trims. -->

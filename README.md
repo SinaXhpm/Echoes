@@ -690,7 +690,7 @@ No. There is no telemetry and no account, and everything is stored locally. See 
 
 ## Build from source
 
-You need the **.NET 10 SDK** (or 9.0.300 and later; the desktop app still targets .NET 8), plus the Android workload for Android.
+You need the **.NET 10 SDK**, plus the Android workload for Android.
 
 ```bash
 git clone https://github.com/SinaXhpm/Echoes.git
@@ -715,7 +715,7 @@ Native AOT on Windows also needs Visual Studio's "Desktop development with C++" 
 
 ## Built with
 
-- **[Avalonia UI](https://avaloniaui.net/)** with **.NET 8** (desktop, Native AOT) and **.NET 10** (Android, iOS and iPadOS).
+- **[Avalonia UI](https://avaloniaui.net/)** with **.NET 10** (Native AOT on the desktop).
 - [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet), [SSH.NET](https://github.com/sshnet/SSH.NET), [DnsClient.NET](https://github.com/MichaCo/DnsClient.NET) and the [Inter](https://rsms.me/inter/) font.
 - Developed with AI assistance. Named after *"Echoes"* by Pink Floyd.
 

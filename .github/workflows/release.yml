@@ -63,8 +63,7 @@ jobs:
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
     
-    # The app targets net8.0, but Avalonia 12.1's XAML / name generators need a newer compiler (SDK 9.0.300+);
-    # SDK 10 builds net8 exactly like the local builds do.
+    # The app targets net10.0.
     - name: Setup .NET
       uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
@@ -88,7 +87,7 @@ jobs:
         # refuses to open on older macOS (kLSIncompatibleSystemVersionErr). 12.0 is what the README promises. Xcode 26's classic linker (the
         # one .NET 8's NativeAOT uses) asserts when asked for 12.0, so the macOS jobs run on macos-15 (Xcode 16).
         MACOSX_DEPLOYMENT_TARGET: '12.0'
-      run: dotnet publish Echoes.csproj -c Release -r ${{ matrix.rid }} -p:Version=${{ steps.get_version.outputs.VERSION }} -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=copyused -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false --self-contained true -o ./publish
+      run: dotnet publish Echoes.csproj -c Release -r ${{ matrix.rid }} -p:Version=${{ steps.get_version.outputs.VERSION }} -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=full -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false --self-contained true -o ./publish
 
     - name: Package Windows
       if: matrix.os == 'windows-latest'
