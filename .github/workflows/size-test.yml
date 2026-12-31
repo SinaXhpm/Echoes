@@ -19,13 +19,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [ before, after ]
+        side: [ before, after, after-oldavalonia ]
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
       with:
-        ref: ${{ matrix.side == 'after' && github.sha || env.BEFORE }}
+        ref: ${{ matrix.side == 'before' && env.BEFORE || github.sha }}
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
         dotnet-version: 10.0.x
@@ -33,6 +33,12 @@ jobs:
       with:
         distribution: temurin
         java-version: 17
+    - name: Put the old Avalonia back (comparison build only)
+      if: matrix.side == 'after-oldavalonia'
+      run: |
+        f=Echoes.Android/Echoes.Android.csproj
+        sed -i -E 's/(Include="Avalonia(\.(Android|Themes\.Fluent|Fonts\.Inter))?" Version=")12\.2\.2"/\112.1.4"/; s/(Include="Avalonia\.Controls\.WebView" Version=")12\.1\.2"/\112.1.1"/' $f
+        grep -E 'Include="Avalonia' $f
     - name: Build an x64 Release APK for the emulator
       timeout-minutes: 20
       run: |
@@ -63,7 +69,7 @@ jobs:
         [ -n "$booted" ] || fail "did not boot: $(tail -8 emu.log | lines)"
         sleep 30
         apk="$(find "$RUNNER_TEMP/x64" -name '*-Signed.apk' | head -1)"
-        timeout 180 "$adb" install -r "$apk" > install.log 2>&1 || fail "install: $(tail -3 install.log | lines)"
+        timeout 180 "$adb" install -r -g "$apk" > install.log 2>&1 || fail "install: $(tail -3 install.log | lines)"
         "$adb" logcat -c
         timeout 60 "$adb" shell monkey -p com.sinaxhpm.echoes -c android.intent.category.LAUNCHER 1 > /dev/null 2>&1
         sleep 60
@@ -73,7 +79,7 @@ jobs:
         errors="$(timeout 30 "$adb" logcat -d | grep -E 'FATAL EXCEPTION|Fatal signal|Unhandled Exception|MissingMethodException|TypeLoadException|E AndroidRuntime|ANR in' | head -8 | lines)"
         timeout 30 "$adb" exec-out screencap -p > screen.png
         command -v convert > /dev/null || sudo apt-get install -y imagemagick > /dev/null 2>&1
-        convert screen.png -resize 270x -colorspace Gray -colors 32 -strip png8:small.png
+        convert screen.png -alpha off -resize 270x -colorspace Gray -colors 32 -strip png8:small.png
         base64 -w0 small.png > shot.b64
         timeout 20 "$adb" emu kill > /dev/null 2>&1
         echo "::notice title=EMULATOR ${{ matrix.side }}::running after 60 s: ${pid:+yes}${pid:-NO}; $mem%0A$focus"
