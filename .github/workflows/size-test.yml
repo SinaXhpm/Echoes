@@ -1,0 +1,86 @@
+name: Size test
+
+# Temporary: compares the Windows build's size, memory and start-up between .NET 8 / .NET 10 and trimming modes.
+# Publishes nothing: the builds are only workflow artifacts. Delete the size-test branch when done.
+on:
+  push:
+    branches: [ size-test ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { id: 1-net8-today,        tfm: net8.0,  trim: copyused, extra: '' }
+          - { id: 2-net10,             tfm: net10.0, trim: copyused, extra: '' }
+          - { id: 3-net10-full,        tfm: net10.0, trim: full,     extra: '' }
+          - { id: 4-net10-full-folded, tfm: net10.0, trim: full,     extra: '-p:IlcFoldIdenticalMethodBodies=true' }
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Publish
+      shell: pwsh
+      run: |
+        $extra = @('${{ matrix.extra }}' -split ' ' | Where-Object { $_ })
+        dotnet publish Echoes.csproj -c Release -r win-x64 -p:TargetFramework=${{ matrix.tfm }} -p:Version=1.2.0 -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=${{ matrix.trim }} -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false -p:SuppressTrimAnalysisWarnings=false -p:TrimmerSingleWarn=false --self-contained true -o ./publish @extra 2>&1 | Tee-Object build.log
+        if ($LASTEXITCODE -ne 0) {
+          $err = (Select-String -Path build.log -Pattern 'error' | Select-Object -First 3 | ForEach-Object { $_.Line.Trim() }) -join ' | '
+          Write-Output "::error title=${{ matrix.id }}::Build failed: $err"; exit 1
+        }
+        Remove-Item ./publish/*.pdb -Force -ErrorAction SilentlyContinue
+        Copy-Item packaging/windows/portable.txt ./publish
+        Compress-Archive ./publish/* ./app.zip
+        & 7z a -t7z -mx=9 -ms=on app.7z ./publish/* | Out-Null
+        $rsp = Get-ChildItem obj -Recurse -Filter *.ilc.rsp | Select-Object -First 1
+        $roots = if ($rsp) { @(Select-String -Path $rsp.FullName -Pattern '^--root:').Count } else { 'n/a' }
+        $warn = @(Select-String -Path build.log -Pattern 'warning (IL[23]\d{3})' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique).Count
+        $mb = { param($f) '{0:n1}' -f ((Get-Item $f).Length / 1MB) }
+        Write-Output "::notice title=SIZE ${{ matrix.id }}::exe $(& $mb ./publish/Echoes.exe) MB; zip $(& $mb app.zip) MB; 7z (like the installer) $(& $mb app.7z) MB; whole libraries kept $roots; trim warnings $warn"
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: ${{ matrix.id }}
+        path: publish
+
+  measure:
+    needs: build
+    if: always()
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        path: apps
+    - name: Measure all builds on this one machine
+      shell: pwsh
+      run: |
+        $apps = Get-ChildItem apps -Directory | Where-Object { Test-Path "$($_.FullName)/Echoes.exe" } | Sort-Object Name
+        $data = @{}; foreach ($a in $apps) { $data[$a.Name] = @() }
+        foreach ($round in 0..5) {
+          foreach ($a in $apps) {
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process "$($a.FullName)/Echoes.exe" -WorkingDirectory $a.FullName -PassThru
+            while ($sw.ElapsedMilliseconds -lt 20000 -and -not $p.HasExited) { $p.Refresh(); if ($p.MainWindowHandle -ne 0) { break }; Start-Sleep -Milliseconds 5 }
+            $ms = $sw.ElapsedMilliseconds
+            Start-Sleep 5
+            if ($p.HasExited) { $data[$a.Name] += [pscustomobject]@{ Ok = $false; Round = $round }; continue }
+            $p.Refresh(); $c0 = $p.CPU; Start-Sleep 3; $p.Refresh()
+            $data[$a.Name] += [pscustomobject]@{ Ok = ($p.MainWindowHandle -ne 0); Round = $round; Ms = $ms; Private = $p.PrivateMemorySize64 / 1MB; Working = $p.WorkingSet64 / 1MB; Cpu = ($p.CPU - $c0) / 3 * 100 }
+            [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(2000)) { Stop-Process -Id $p.Id -Force }
+          }
+        }
+        function Mid($v) { $s = @($v | Sort-Object); $s[[int][math]::Floor($s.Count / 2)] }
+        foreach ($a in $apps) {
+          $first = $data[$a.Name] | Where-Object Round -eq 0
+          $r = @($data[$a.Name] | Where-Object { $_.Round -gt 0 -and $_.Ok })
+          $log = Get-ChildItem $a.FullName -Recurse -Filter echoes-crash.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($r.Count -eq 0) { Write-Output "::error title=RUN $($a.Name)::The app did not stay open"; continue }
+          Write-Output ("::notice title=RUN $($a.Name)::window first {0:n0} ms, then median {1:n0} ms; private {2:n1} MB; working set {3:n1} MB; idle CPU {4:n1}%; good runs {5}/5; crash log {6}" -f $first.Ms, (Mid $r.Ms), (Mid $r.Private), (Mid $r.Working), (Mid $r.Cpu), $r.Count, [bool]$log)
+        }
