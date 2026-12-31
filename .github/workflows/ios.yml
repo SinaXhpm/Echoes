@@ -9,7 +9,7 @@ name: iOS (test build)
 on:
   workflow_dispatch:
   push:
-    branches: [ master, main ]
+    branches: [ master, main, size-test ]
     paths:
       - 'Echoes.iOS/**'
       - 'App.axaml'
@@ -141,6 +141,15 @@ jobs:
         selftest 'iPhone [0-9]+ Pro \(' iphone
         selftest 'iPad (Pro|Air)' ipad
         if [ "$FAILED" = "1" ]; then exit 1; fi
+    - name: Report
+      if: always()
+      run: |
+        for f in smoke/selftest-*.txt; do
+          [ -f "$f" ] && echo "::notice title=IOS $(basename "$f" .txt)::$(grep -E 'SELFTEST (start|DONE)' "$f" | awk '{printf "%s%%0A", $0}')"
+        done
+        [ -f smoke/summary.txt ] && echo "::notice title=IOS launch::$(awk '{printf "%s%%0A", $0}' smoke/summary.txt)"
+        true
+
     - name: Keep the screenshots, logs and the simulator app (3 days)
       if: always()
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

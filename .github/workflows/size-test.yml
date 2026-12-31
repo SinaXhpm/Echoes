@@ -1,7 +1,7 @@
 name: Size test
 
-# Temporary: compares the Windows build's size, memory and start-up between .NET 8 / .NET 10 and trimming modes.
-# Publishes nothing: the builds are only workflow artifacts. Delete the size-test branch when done.
+# Temporary: checks the .NET 10 upgrade on every system and compares it with the previous build.
+# Publishes nothing and uses no secret. Delete the size-test branch when done.
 on:
   push:
     branches: [ size-test ]
@@ -9,72 +9,55 @@ on:
 permissions:
   contents: read
 
+env:
+  BEFORE: 8f93d7261b1f03a7296c1a5bc771ecc86c078b6c
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { id: 1-net8-today,     tfm: net8.0,  trim: copyused, unroot: 'no',  extra: '' }
-          - { id: 2-net10,          tfm: net10.0, trim: copyused, unroot: 'no',  extra: '' }
-          - { id: 3-net10-full,     tfm: net10.0, trim: full,     unroot: 'no',  extra: '-p:IlcGenerateMapFile=true' }
-          - { id: 4-net10-folded,   tfm: net10.0, trim: full,     unroot: 'no',  extra: '-p:IlcFoldIdenticalMethodBodies=true' }
-          - { id: 5-net10-bestcase, tfm: net10.0, trim: full,     unroot: 'yes', extra: '-p:IlcFoldIdenticalMethodBodies=true' }
+          - { id: 1-before,           new: false, trim: copyused, mod: false }
+          - { id: 2-net10-oldpackages, new: false, trim: full,    mod: true }
+          - { id: 3-after,            new: true,  trim: full,     mod: false }
     steps:
     - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ matrix.new && github.sha || env.BEFORE }}
     - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
       with:
         dotnet-version: 10.0.x
     - name: Publish
       shell: pwsh
       run: |
-        # On this runner's checkout only: the framework must be in the project file for the restore to see it.
-        $proj = Get-Content Echoes.csproj -Raw
-        $proj = $proj.Replace('<TargetFramework>net8.0</TargetFramework>', '<TargetFramework>${{ matrix.tfm }}</TargetFramework>')
-        if ('${{ matrix.unroot }}' -eq 'yes') { $proj = $proj -replace '<TrimmerRootAssembly [^>]*/>', '' }
-        Set-Content Echoes.csproj $proj -Encoding utf8
-        $extra = @('${{ matrix.extra }}' -split ' ' | Where-Object { $_ })
-        dotnet publish Echoes.csproj -c Release -r win-x64 -p:Version=1.2.0 -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=${{ matrix.trim }} -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false -p:SuppressTrimAnalysisWarnings=false -p:TrimmerSingleWarn=false --self-contained true -o ./publish @extra 2>&1 | Tee-Object build.log
-        if ($LASTEXITCODE -ne 0) {
-          $err = (Select-String -Path build.log -Pattern 'error' | Select-Object -First 3 | ForEach-Object { $_.Line.Trim() }) -join ' | '
-          Write-Output "::error title=${{ matrix.id }}::Build failed: $err"; exit 1
+        $extra = @()
+        if ('${{ matrix.mod }}' -eq 'true') {
+          $proj = Get-Content Echoes.csproj -Raw
+          $proj = $proj.Replace('<TargetFramework>net8.0</TargetFramework>', '<TargetFramework>net10.0</TargetFramework>') -replace '<TrimmerRootAssembly [^>]*/>', ''
+          Set-Content Echoes.csproj $proj -Encoding utf8
+          $extra = @('-p:IlcFoldIdenticalMethodBodies=true')
         }
+        dotnet publish Echoes.csproj -c Release -r win-x64 -p:Version=1.2.0 -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=${{ matrix.trim }} -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false --self-contained true -o ./publish @extra
+        if ($LASTEXITCODE -ne 0) { exit 1 }
         Remove-Item ./publish/*.pdb -Force -ErrorAction SilentlyContinue
         Copy-Item packaging/windows/portable.txt ./publish
         Compress-Archive ./publish/* ./app.zip
         & 7z a -t7z -mx=9 -ms=on app.7z ./publish/* | Out-Null
-        $rsp = Get-ChildItem obj -Recurse -Filter *.ilc.rsp | Select-Object -First 1
-        $roots = if ($rsp) { @(Select-String -Path $rsp.FullName -Pattern '^--root:').Count } else { 'n/a' }
-        $warn = @(Select-String -Path build.log -Pattern 'warning (IL[23]\d{3})' | ForEach-Object { $_.Line.Trim() } | Sort-Object -Unique).Count
         $mb = { param($f) '{0:n1}' -f ((Get-Item $f).Length / 1MB) }
-        Write-Output "::notice title=SIZE ${{ matrix.id }}::exe $(& $mb ./publish/Echoes.exe) MB; zip $(& $mb app.zip) MB; 7z (like the installer) $(& $mb app.7z) MB; whole libraries kept $roots; trim warnings $warn"
-    - name: What fills the exe
-      if: matrix.id == '3-net10-full'
-      shell: pwsh
-      run: |
-        $map = Get-ChildItem obj -Recurse -Filter *.map.xml | Select-Object -First 1
-        if (-not $map) { Write-Output "::notice title=MAP::no map file"; exit 0 }
-        $rules = [ordered]@{ 'BouncyCastle' = 'BouncyCastle|Org_Bouncy'; 'SSH.NET' = 'Renci'; 'DnsClient' = 'DnsClient'; 'Avalonia' = 'Avalonia|MicroCom|Tmds|SkiaSharp|HarfBuzz'; 'Echoes' = 'Echoes'; '.NET' = 'System_|S_P_|Microsoft_|Internal_' }
-        $lib = @{}; $kind = @{}
-        $rx = [regex]'^\s*<(\w+) Name="([^"]*)" Length="(\d+)"'
-        foreach ($line in [IO.File]::ReadLines($map.FullName)) {
-          $m = $rx.Match($line); if (-not $m.Success) { continue }
-          $len = [long]$m.Groups[3].Value; $kind[$m.Groups[1].Value] += $len; $n = $m.Groups[2].Value; $hit = 'unnamed data'
-          foreach ($r in $rules.Keys) { if ($n -match $rules[$r]) { $hit = $r; break } }
-          $lib[$hit] += $len
-        }
-        $fmt = { param($h) ($h.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { '{0} {1:n1} MB' -f $_.Key, ($_.Value / 1MB) }) -join '; ' }
-        Write-Output "::notice title=MAP by library::$(& $fmt $lib)"
-        Write-Output "::notice title=MAP by kind::$(& $fmt $kind)"
+        Write-Output "::notice title=SIZE ${{ matrix.id }}::exe $(& $mb ./publish/Echoes.exe) MB; zip $(& $mb app.zip) MB; 7z $(& $mb app.7z) MB; sdk $(dotnet --version)"
     - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with:
         name: ${{ matrix.id }}
         path: publish
+        retention-days: 3
 
   measure:
-    needs: build
+    needs: windows
     if: always()
     runs-on: windows-latest
     timeout-minutes: 20
@@ -87,7 +70,7 @@ jobs:
       run: |
         $apps = Get-ChildItem apps -Directory | Where-Object { Test-Path "$($_.FullName)/Echoes.exe" } | Sort-Object Name
         $data = @{}; foreach ($a in $apps) { $data[$a.Name] = @() }
-        foreach ($round in 0..5) {
+        foreach ($round in 0..6) {
           foreach ($a in $apps) {
             $sw = [Diagnostics.Stopwatch]::StartNew()
             $p = Start-Process "$($a.FullName)/Echoes.exe" -WorkingDirectory $a.FullName -PassThru
@@ -95,8 +78,8 @@ jobs:
             $ms = $sw.ElapsedMilliseconds
             Start-Sleep 5
             if ($p.HasExited) { $data[$a.Name] += [pscustomobject]@{ Ok = $false; Round = $round }; continue }
-            $p.Refresh(); $c0 = $p.CPU; Start-Sleep 3; $p.Refresh()
-            $data[$a.Name] += [pscustomobject]@{ Ok = ($p.MainWindowHandle -ne 0); Round = $round; Ms = $ms; Private = $p.PrivateMemorySize64 / 1MB; Working = $p.WorkingSet64 / 1MB; Cpu = ($p.CPU - $c0) / 3 * 100 }
+            $p.Refresh(); $c0 = $p.CPU; Start-Sleep 5; $p.Refresh()
+            $data[$a.Name] += [pscustomobject]@{ Ok = ($p.MainWindowHandle -ne 0); Round = $round; Ms = $ms; Private = $p.PrivateMemorySize64 / 1MB; Working = $p.WorkingSet64 / 1MB; Cpu = ($p.CPU - $c0) / 5 * 100 }
             [void]$p.CloseMainWindow(); if (-not $p.WaitForExit(2000)) { Stop-Process -Id $p.Id -Force }
           }
         }
@@ -106,5 +89,170 @@ jobs:
           $r = @($data[$a.Name] | Where-Object { $_.Round -gt 0 -and $_.Ok })
           $log = Get-ChildItem $a.FullName -Recurse -Filter echoes-crash.log -ErrorAction SilentlyContinue | Select-Object -First 1
           if ($r.Count -eq 0) { Write-Output "::error title=RUN $($a.Name)::The app did not stay open"; continue }
-          Write-Output ("::notice title=RUN $($a.Name)::window first {0:n0} ms, then median {1:n0} ms; private {2:n1} MB; working set {3:n1} MB; idle CPU {4:n1}%; good runs {5}/5; crash log {6}" -f $first.Ms, (Mid $r.Ms), (Mid $r.Private), (Mid $r.Working), (Mid $r.Cpu), $r.Count, [bool]$log)
+          Write-Output ("::notice title=RUN $($a.Name)::window first {0:n0} ms, median {1:n0} ms; private {2:n1} MB; working set {3:n1} MB; idle CPU {4:n1}%; good runs {5}/6; crash log {6}" -f $first.Ms, (Mid $r.Ms), (Mid $r.Private), (Mid $r.Working), (Mid $r.Cpu), $r.Count, [bool]$log)
         }
+
+  unix:
+    strategy:
+      fail-fast: false
+      matrix:
+        rid: [ linux-x64, osx-arm64, osx-x64 ]
+        side: [ before, after ]
+        include:
+          - { rid: linux-x64, os: ubuntu-22.04 }
+          - { rid: osx-arm64, os: macos-15 }
+          - { rid: osx-x64, os: macos-15 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ matrix.side == 'after' && github.sha || env.BEFORE }}
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Install Linux Dependencies
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang zlib1g-dev binutils xvfb libfontconfig1
+    - name: Publish
+      env:
+        MACOSX_DEPLOYMENT_TARGET: '12.0'
+      run: dotnet publish Echoes.csproj -c Release -r ${{ matrix.rid }} -p:Version=1.2.0 -p:PublishAot=true -p:PublishTrimmed=true -p:TrimMode=${{ matrix.side == 'after' && 'full' || 'copyused' }} -p:OptimizationPreference=Size -p:StackTraceSupport=true -p:DebugType=none -p:DebugSymbols=false --self-contained true -o ./publish
+    - name: Report size, oldest system and a start test
+      shell: bash
+      run: |
+        rm -rf publish/*.pdb publish/*.dbg publish/*.dSYM
+        tar -czf app.tgz -C publish .
+        size="$(du -k publish/Echoes | cut -f1)"; arc="$(du -k app.tgz | cut -f1)"
+        info="binary $((size / 1024)) MB ($size KB); tar.gz $((arc / 1024)) MB ($arc KB)"
+        if [ "$RUNNER_OS" = Linux ]; then
+          info="$info; needs $(objdump -T publish/Echoes | grep -oE 'GLIBC_[0-9]+\.[0-9]+' | sort -uV | tail -1)"
+          Xvfb :99 -screen 0 1280x800x24 > /dev/null 2>&1 & X=$!
+          sleep 3
+          DISPLAY=:99 ./publish/Echoes > app.log 2>&1 & APP=$!
+          sleep 20
+          if kill -0 $APP 2>/dev/null; then
+            t0="$(awk '{print $14+$15}' /proc/$APP/stat)"; sleep 10; t1="$(awk '{print $14+$15}' /proc/$APP/stat)"
+            priv="$(awk '/^Private_(Clean|Dirty)/{s+=$2} END{printf "%d", s/1024}' /proc/$APP/smaps_rollup)"
+            rss="$(awk '/VmRSS/{printf "%d", $2/1024}' /proc/$APP/status)"
+            info="$info; ran 30 s; private $priv MB; rss $rss MB; idle CPU $(( (t1 - t0) * 10 / $(getconf CLK_TCK) ))%"
+            kill $APP
+          else info="$info; STOPPED: $(head -c 300 app.log | tr '\n' ' ')"; bad=1; fi
+          kill $X
+          log="$HOME/.config/Echoes/echoes-crash.log"
+        else
+          info="$info; needs macOS $(vtool -show-build publish/Echoes | awk '/minos/{print $2; exit}')"
+          ./publish/Echoes > app.log 2>&1 & APP=$!
+          sleep 20
+          if kill -0 $APP 2>/dev/null; then
+            info="$info; ran 20 s; $(ps -o rss=,%cpu= -p $APP | awk '{printf "rss %d MB; CPU %s%%", $1/1024, $2}')"
+            kill $APP
+          else info="$info; STOPPED: $(head -c 300 app.log | tr '\n' ' ')"; bad=1; fi
+          log="$HOME/Library/Application Support/Echoes/echoes-crash.log"
+        fi
+        if [ -f "$log" ]; then info="$info; CRASH LOG: $(head -c 300 "$log" | tr '\n' ' ')"; bad=1; fi
+        echo "::notice title=NATIVE ${{ matrix.rid }} ${{ matrix.side }}::$info"
+        [ -z "${bad:-}" ]
+
+  ssh-dns:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: 10.0.x
+    - name: Build the check twice
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y clang zlib1g-dev openssh-server
+        cp -r .github/size-test/smoke "$RUNNER_TEMP/plain"
+        cp -r .github/size-test/smoke "$RUNNER_TEMP/native"
+        dotnet publish "$RUNNER_TEMP/plain/smoke.csproj" -c Release -p:PublishTrimmed=false -o "$RUNNER_TEMP/out-plain"
+        dotnet publish "$RUNNER_TEMP/native/smoke.csproj" -c Release -p:PublishAot=true -o "$RUNNER_TEMP/out-native"
+    - name: Run both against a local SSH server
+      shell: bash
+      run: |
+        K="$RUNNER_TEMP/keys"; mkdir -p "$K"
+        ssh-keygen -q -t ed25519 -N "" -f "$K/ed25519"
+        ssh-keygen -q -t rsa -b 2048 -N "" -f "$K/rsa"
+        for b in 256 384 521; do ssh-keygen -q -t ecdsa -b $b -N "" -f "$K/ecdsa$b"; done
+        ssh-keygen -q -t ed25519 -N secret -f "$K/ed25519_pw"
+        ssh-keygen -q -t rsa -b 2048 -m PEM -N "" -f "$K/rsa_pem"
+        ssh-keygen -q -t rsa -b 2048 -m PEM -N secret -f "$K/rsa_pem_pw"
+        for t in rsa ed25519 ecdsa; do ssh-keygen -q -t $t -N "" -f "$K/host_$t"; done
+        cat "$K"/{ed25519,rsa,ecdsa256,ecdsa384,ecdsa521,ed25519_pw,rsa_pem,rsa_pem_pw}.pub > "$K/authorized"
+        list() { ssh -Q "$1" | paste -sd, -; }
+        {
+          echo "Port 22087"; echo "ListenAddress 127.0.0.1"
+          for t in rsa ed25519 ecdsa; do echo "HostKey $K/host_$t"; done
+          echo "AuthorizedKeysFile $K/authorized"; echo "PidFile $K/sshd.pid"
+          echo "StrictModes no"; echo "PasswordAuthentication no"; echo "UsePAM yes"; echo "MaxStartups 100"
+          echo "KexAlgorithms $(list kex)"; echo "Ciphers $(list cipher)"; echo "MACs $(list mac)"
+          echo "HostKeyAlgorithms +ssh-rsa"; echo "PubkeyAcceptedAlgorithms +ssh-rsa"
+          echo "Subsystem sftp internal-sftp"
+        } > "$K/sshd_config"
+        sudo mkdir -p /run/sshd
+        sudo /usr/sbin/sshd -f "$K/sshd_config" -E "$K/sshd.log"
+        sleep 2
+        "$RUNNER_TEMP/out-plain/smoke" "$K" "$USER" 22087 > plain.txt
+        "$RUNNER_TEMP/out-native/smoke" "$K" "$USER" 22087 > native.txt || echo "native run exit $?" >> native.txt
+        sudo kill "$(sudo cat "$K/sshd.pid")"
+        cat native.txt
+        enc() { sed 's/%/%25/g' | cut -c1-200 | head -20 | awk '{printf "%s%%0A", $0}'; }
+        echo "::notice title=SSH-DNS::checks plain $(wc -l < plain.txt), native $(wc -l < native.txt); logins plain $(grep -c 'hello' plain.txt), native $(grep -c 'hello' native.txt); different lines $(diff plain.txt native.txt | grep -c '^[<>]')"
+        echo "::notice title=SSH-DNS extras::$(grep -E '^(sftp|local forward|shell|password|dns ptr|dns tcp)' native.txt | enc)"
+        if ! diff plain.txt native.txt > d.txt; then echo "::error title=SSH-DNS differences::$(enc < d.txt)"; exit 1; fi
+
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [ before, after ]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+    - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      with:
+        ref: ${{ matrix.side == 'after' && github.sha || env.BEFORE }}
+    - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+      with:
+        dotnet-version: 10.0.x
+    - uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4
+      with:
+        distribution: temurin
+        java-version: 17
+    - name: Release APK, as shipped
+      run: |
+        dotnet workload install android
+        dotnet build Echoes.Android/Echoes.Android.csproj -c Release -f net10.0-android
+        apk="$(find Echoes.Android/bin -name '*-Signed.apk' | head -1)"
+        echo "::notice title=APK ${{ matrix.side }}::$(stat -c %s "$apk" | awk '{printf "%.1f MB (arm64 + arm)", $1/1000000}')"
+    - name: Start it on an emulator
+      run: |
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        dotnet build Echoes.Android/Echoes.Android.csproj -c Release -f net10.0-android -p:RuntimeIdentifiers=android-x64 -o "$RUNNER_TEMP/x64"
+        apk="$(find "$RUNNER_TEMP/x64" -name '*-Signed.apk' | head -1)"
+        sdk="$ANDROID_HOME"; adb="$sdk/platform-tools/adb"
+        image='system-images;android-34;default;x86_64'
+        yes | "$sdk/cmdline-tools/latest/bin/sdkmanager" "$image" emulator platform-tools > /dev/null
+        echo no | "$sdk/cmdline-tools/latest/bin/avdmanager" create avd -n t -k "$image" --force
+        "$sdk/emulator/emulator" -avd t -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect > emu.log 2>&1 &
+        "$adb" wait-for-device
+        for i in $(seq 120); do [ "$("$adb" shell getprop sys.boot_completed | tr -d '\r')" = 1 ] && break; sleep 5; done
+        sleep 20
+        "$adb" install -r "$apk"
+        "$adb" logcat -c
+        "$adb" shell monkey -p com.sinaxhpm.echoes -c android.intent.category.LAUNCHER 1
+        sleep 45
+        pid="$("$adb" shell pidof com.sinaxhpm.echoes | tr -d '\r' || true)"
+        errors="$("$adb" logcat -d | grep -E 'FATAL EXCEPTION|Fatal signal|Unhandled Exception|MissingMethodException|TypeLoadException|E Echoes|E AndroidRuntime' | head -6 | cut -c1-200 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+        mem="$("$adb" shell dumpsys meminfo com.sinaxhpm.echoes | grep -m1 -E 'TOTAL PSS|TOTAL ' | tr -s ' ' || true)"
+        "$adb" emu kill || true
+        echo "::notice title=EMULATOR ${{ matrix.side }}::running after 45 s: ${pid:+yes}${pid:-NO}; memory $mem"
+        [ -n "$errors" ] && echo "::warning title=EMULATOR log ${{ matrix.side }}::$errors"
+        [ -n "$pid" ]

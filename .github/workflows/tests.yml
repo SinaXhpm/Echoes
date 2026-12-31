@@ -16,7 +16,7 @@ name: Tests
 on:
   workflow_dispatch:
   push:
-    branches: [ master, main ]
+    branches: [ master, main, size-test ]
     paths:
       - 'Helpers/**'
       - 'ViewModels/**'
@@ -71,11 +71,22 @@ jobs:
     # The test program is started directly (it is xUnit's own runner: failures and skips are printed with their reasons).
     - name: Tests (.NET 10)
       shell: bash
-      run: dotnet Echoes.Tests/bin/Release/net10.0/Echoes.Tests.dll
+      run: dotnet Echoes.Tests/bin/Release/net10.0/Echoes.Tests.dll | tee tests-user.log
 
     # Root: packet sockets (Linux) and /dev/bpf (macOS) open, so the capture tests really capture; the socket tests run
     # again with a root's choices (raw ICMP, SO_BINDTODEVICE on old kernels).
     - name: Tests as root (live capture)
       if: runner.os != 'Windows'
       shell: bash
-      run: sudo -E "$(command -v dotnet)" Echoes.Tests/bin/Release/net10.0/Echoes.Tests.dll
+      run: sudo -E "$(command -v dotnet)" Echoes.Tests/bin/Release/net10.0/Echoes.Tests.dll | tee tests-root.log
+
+    - name: Report
+      if: always()
+      shell: bash
+      run: |
+        for f in tests-*.log; do
+          total="$(tr -d '\r' < "$f" | grep -a 'Total:' | tail -1 | sed 's/^ *//' || true)"
+          echo "::notice title=TESTS ${{ matrix.os }} $f::${total:-no summary line}"
+          fails="$(tr -d '\r' < "$f" | grep -a -A3 '\[FAIL\]' | head -16 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}' || true)"
+          if [ -n "$fails" ]; then echo "::error title=FAILED ${{ matrix.os }} $f::$fails"; fi
+        done
